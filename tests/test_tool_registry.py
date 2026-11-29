@@ -1,5 +1,7 @@
-from fsai_agents.core.tools.registry import ToolNotAllowedError, ToolRegistry
 import pytest
+
+from fsai_agents.core.tools.registry import ToolNotAllowedError, ToolRegistry
+
 
 def add(a, b):
     return a + b
