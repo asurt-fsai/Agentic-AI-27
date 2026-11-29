@@ -10,6 +10,8 @@ dependencies = [
     "langchain-anthropic",
     "langchain-openrouter",
     "langfuse",
+    "langgraph-checkpoint-postgres",
+    "psycopg[binary,pool]",
 ]
 
 [project.optional-dependencies]
