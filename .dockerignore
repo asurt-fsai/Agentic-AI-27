@@ -1,0 +1,10 @@
+.venv
+.venv313
+.git
+.env
+deploy/.env
+logs
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.ps1
