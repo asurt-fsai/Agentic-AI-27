@@ -1,6 +1,5 @@
-import pytest
 from fsai_agents.core.tools.registry import ToolNotAllowedError, ToolRegistry
-
+import pytest
 
 def add(a, b):
     return a + b
@@ -8,7 +7,7 @@ def add(a, b):
 
 def test_allowed_tool_runs():
     registry = ToolRegistry(allowed=["add"])
-    registry.register("add", add)
+    registry.register("a dd", add)
     assert registry.call("add", {"a": 2, "b": 3}) == 5
 
 
