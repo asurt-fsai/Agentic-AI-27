@@ -9,7 +9,7 @@ def add(a, b):
 
 def test_allowed_tool_runs():
     registry = ToolRegistry(allowed=["add"])
-    registry.register("a dd", add)
+    registry.register("add", add)
     assert registry.call("add", {"a": 2, "b": 3}) == 5
 
 
