@@ -1,5 +1,9 @@
-import os, socket, sys, urllib.request
+import os
+import socket
+import sys
+import urllib.request
 from urllib.parse import urlparse
+
 
 def http_ok(url):
     try:
@@ -8,12 +12,14 @@ def http_ok(url):
     except Exception:
         return False
 
+
 def tcp_ok(host, port):
     try:
         socket.create_connection((host, port), timeout=3).close()
         return True
     except OSError:
         return False
+
 
 db = urlparse(os.environ["DATABASE_URL"])
 checks = {
