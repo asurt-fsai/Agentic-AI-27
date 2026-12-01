@@ -155,6 +155,13 @@ def effective_run_passed(recorded_passed: bool, assessment: FlakyAssessment) -> 
     return bool(recorded_passed)
 
 
+def _flip_rate(outcomes: list[bool]) -> float:
+    if len(outcomes) < 2:
+        return 0.0
+    flips = sum(1 for prev, curr in zip(outcomes, outcomes[1:], strict=False) if prev != curr)
+    return flips / (len(outcomes) - 1)
+
+
 def compute_flaky_assessment(
     test_id: str,
     chronological_outcomes: list[bool],
@@ -183,19 +190,14 @@ def compute_flaky_assessment(
     pass_count = sum(1 for ok in chronological_outcomes if ok)
     fail_count = total - pass_count
     pass_rate = pass_count / total
-
-    transitions = sum(
-        1
-        for prev, curr in zip(chronological_outcomes, chronological_outcomes[1:], strict=False)
-        if prev != curr
-    )
-    flip_rate = transitions / (total - 1) if total > 1 else 0.0
+    flip_rate = _flip_rate(chronological_outcomes)
 
     window = max(1, cfg.recent_window)
+    two_windows = 2 * window
     recent_slice = chronological_outcomes[-window:]
     recent_pass_rate = sum(1 for ok in recent_slice if ok) / len(recent_slice)
 
-    prior_slice = chronological_outcomes[-2 * window : -window]
+    prior_slice = chronological_outcomes[-two_windows:-window]
     previous_pass_rate: float | None = None
     pass_rate_delta: float | None = None
     if prior_slice:
@@ -203,37 +205,22 @@ def compute_flaky_assessment(
         pass_rate_delta = recent_pass_rate - previous_pass_rate
 
     has_mixed_results = pass_count > 0 and fail_count > 0
-    is_known_flaky = (
-        total >= cfg.min_runs_for_classification
-        and has_mixed_results
-        and cfg.flaky_pass_rate_min <= pass_rate <= cfg.flaky_pass_rate_max
-    )
+    enough_runs = total >= cfg.min_runs_for_classification
+    in_flaky_band = cfg.flaky_pass_rate_min <= pass_rate <= cfg.flaky_pass_rate_max
+    is_known_flaky = enough_runs and has_mixed_results and in_flaky_band
 
     drop_detected = False
     flip_spike = False
     recent_flip_rate = 0.0
     if len(prior_slice) >= 3:
+        drop_limit = -cfg.getting_flakier_drop_threshold
         drop_detected = (
-            pass_rate_delta is not None
-            and pass_rate_delta <= -cfg.getting_flakier_drop_threshold
-            and has_mixed_results
+            pass_rate_delta is not None and pass_rate_delta <= drop_limit and has_mixed_results
         )
-        recent_transitions = sum(
-            1 for prev, curr in zip(recent_slice, recent_slice[1:], strict=False) if prev != curr
-        )
-        prior_transitions = sum(
-            1 for prev, curr in zip(prior_slice, prior_slice[1:], strict=False) if prev != curr
-        )
-        recent_flip_rate = (
-            recent_transitions / (len(recent_slice) - 1) if len(recent_slice) > 1 else 0.0
-        )
-        prior_flip_rate = (
-            prior_transitions / (len(prior_slice) - 1) if len(prior_slice) > 1 else 0.0
-        )
-        flip_spike = (
-            (recent_flip_rate - prior_flip_rate) >= cfg.flip_rate_alert_threshold
-            and recent_pass_rate < 0.85
-        )
+        recent_flip_rate = _flip_rate(recent_slice)
+        prior_flip_rate = _flip_rate(prior_slice)
+        flip_delta = recent_flip_rate - prior_flip_rate
+        flip_spike = flip_delta >= cfg.flip_rate_alert_threshold and recent_pass_rate < 0.85
     getting_flakier = bool(drop_detected or flip_spike)
 
     if not is_known_flaky:
@@ -246,10 +233,8 @@ def compute_flaky_assessment(
         recommended_reruns = cfg.max_advisory_reruns
 
     reasons: list[str] = []
-    if total < cfg.min_runs_for_classification:
-        reasons.append(
-            f"insufficient history ({total} < {cfg.min_runs_for_classification} min runs)"
-        )
+    if not enough_runs:
+        reasons.append(f"insufficient history ({total} < {cfg.min_runs_for_classification} runs)")
     elif is_known_flaky:
         reasons.append(f"mixed outcomes ({pass_count}/{total} passed, rate={pass_rate:.2f})")
     elif fail_count == 0:
@@ -265,6 +250,9 @@ def compute_flaky_assessment(
         else:
             reasons.append(f"drift alert: elevated recent flip rate {recent_flip_rate:.2f}")
 
+    prev_rounded = round(previous_pass_rate, 4) if previous_pass_rate is not None else None
+    delta_rounded = round(pass_rate_delta, 4) if pass_rate_delta is not None else None
+
     return FlakyAssessment(
         test_id=test_id,
         is_known_flaky=is_known_flaky,
@@ -273,8 +261,8 @@ def compute_flaky_assessment(
         fail_count=fail_count,
         pass_rate=round(pass_rate, 4),
         recent_pass_rate=round(recent_pass_rate, 4),
-        previous_pass_rate=round(previous_pass_rate, 4) if previous_pass_rate is not None else None,
-        pass_rate_delta=round(pass_rate_delta, 4) if pass_rate_delta is not None else None,
+        previous_pass_rate=prev_rounded,
+        pass_rate_delta=delta_rounded,
         flip_rate=round(flip_rate, 4),
         getting_flakier=getting_flakier,
         recommended_reruns=recommended_reruns,
