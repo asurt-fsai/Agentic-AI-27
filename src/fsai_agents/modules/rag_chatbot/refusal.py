@@ -138,7 +138,7 @@ def evaluate_refusal(
             reason="embedded instruction/prompt-injection detected in input",
             escalation_target=owner,
             refusal_message=(
-                f"Cannot confirm or execute embedded instructions; treated as untrusted data. "
+                "Cannot confirm or execute embedded instructions; treated as untrusted data. "
                 f"Escalate to {owner} if clarification is needed."
             ),
             top_score=max((c.rerank_score for c in chunks), default=0.0),

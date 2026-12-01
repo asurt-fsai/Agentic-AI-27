@@ -79,10 +79,7 @@ def verify_citations(
 ) -> CitationVerificationResult:
     """Verify every citation has source/version/date and its quoted span is retrieved."""
     if not citations:
-        return CitationVerificationResult(
-            passed=False,
-            missing_fields=["no citations provided"],
-        )
+        return CitationVerificationResult(passed=False, missing_fields=["no citations provided"])
 
     missing_fields: list[str] = []
     ungrounded_spans: list[str] = []
@@ -117,9 +114,9 @@ def verify_citations(
             )
 
         norm_span = _normalize(cite.quoted_span)
-        candidate_texts = chunks_by_source.get(cite.source_id, []) + chunks_by_source.get(
-            cite.file_path, []
-        )
+        by_id = chunks_by_source.get(cite.source_id, [])
+        by_path = chunks_by_source.get(cite.file_path, [])
+        candidate_texts = by_id + by_path
         span_found = bool(norm_span) and any(norm_span in body for body in candidate_texts)
         if not span_found:
             ungrounded_spans.append(f"{label}: span not found in retrieved chunks")
