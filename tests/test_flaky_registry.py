@@ -113,9 +113,8 @@ class TestFlakyRegistry(unittest.TestCase):
     def test_postgres_flaky_registry_round_trip(self) -> None:
         reg = PostgresFlakyRegistry(os.environ["DATABASE_URL"])
         reg.setup()
-        assessment = reg.record_run(
-            TestRunRecord(run_id="pg-test-1", test_id="sim/pg_smoke", passed=True)
-        )
+        record = TestRunRecord(run_id="pg-test-1", test_id="sim/pg_smoke", passed=True)
+        assessment = reg.record_run(record)
         self.assertGreaterEqual(assessment.total_runs, 1)
 
 

@@ -27,10 +27,7 @@ INFRA_ERROR_PATTERNS: tuple[re.Pattern[str], ...] = (
 SCENARIO_ERROR_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b(scenic|osc2|openscenario)\b.*\b(error|syntax|parse|invalid)\b", re.IGNORECASE),
     re.compile(r"\b(syntax error|parse error|validation failed|schema error)\b", re.IGNORECASE),
-    re.compile(
-        r"\b(invalid scenario|unknown track|missing map|kinematic constraint)\b",
-        re.IGNORECASE,
-    ),
+    re.compile(r"\b(invalid scenario|unknown track|missing map|kinematic constraint)\b", re.I),
 )
 
 
@@ -112,31 +109,27 @@ def classify_failure(
         )
         baseline = baseline_policy.get(run.scenario_id)
         if baseline is not None and not comparability_warnings:
-            if (
-                run.trajectory_deviation_m is not None
-                and run.trajectory_deviation_m > baseline.max_trajectory_deviation_m
-            ):
+            traj_dev = run.trajectory_deviation_m
+            if traj_dev is not None and traj_dev > baseline.max_trajectory_deviation_m:
                 regression_detected = True
-                evidence.append(
-                    f"trajectory_deviation_m={run.trajectory_deviation_m:.3f} exceeds "
-                    f"baseline limit {baseline.max_trajectory_deviation_m:.3f}"
-                )
-            if run.timing_delta_s is not None and run.timing_delta_s > baseline.max_timing_delta_s:
+                limit = baseline.max_trajectory_deviation_m
+                evidence.append(f"trajectory_deviation_m={traj_dev:.3f} exceeds limit {limit:.3f}")
+            time_dev = run.timing_delta_s
+            if time_dev is not None and time_dev > baseline.max_timing_delta_s:
                 regression_detected = True
-                evidence.append(
-                    f"timing_delta_s={run.timing_delta_s:.3f} exceeds "
-                    f"baseline limit {baseline.max_timing_delta_s:.3f}"
-                )
+                limit = baseline.max_timing_delta_s
+                evidence.append(f"timing_delta_s={time_dev:.3f} exceeds limit {limit:.3f}")
 
     assessment: FlakyAssessment | None = None
     if flaky_registry is not None and run.test_id:
         assessment = flaky_registry.assess(run.test_id)
         if assessment.total_runs > 0:
-            evidence.append(
+            flaky_msg = (
                 f"flaky_registry(test_id={run.test_id!r}, "
                 f"known_flaky={assessment.is_known_flaky}, "
                 f"pass_rate={assessment.pass_rate:.2f}, runs={assessment.total_runs})"
             )
+            evidence.append(flaky_msg)
 
     advisory_flaky = bool(assessment and assessment.is_known_flaky)
     recommended_reruns = assessment.recommended_reruns if assessment else 0
