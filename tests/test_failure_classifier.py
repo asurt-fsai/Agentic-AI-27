@@ -19,8 +19,9 @@ from fsai_agents.modules.simulation_testing.classifier import (  # noqa: E402
 class TestFailureClassifier(unittest.TestCase):
     def setUp(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]
-        self.baselines = BaselinePolicy.from_json(repo_root / "configs" / "sim_baselines.json")
-        self.registry = LocalFlakyRegistry(config=FlakyPolicyConfig(min_runs_for_classification=5))
+        self.policy = BaselinePolicy.from_json(repo_root / "configs" / "sim_baselines.json")
+        cfg = FlakyPolicyConfig(min_runs_for_classification=5)
+        self.registry = LocalFlakyRegistry(config=cfg)
         for idx, passed in enumerate([True, False, True, True, False]):
             self.registry.record_run(
                 TestRunRecord(
@@ -43,7 +44,7 @@ class TestFailureClassifier(unittest.TestCase):
             trajectory_deviation_m=0.10,
             timing_delta_s=0.05,
         )
-        result = classify_failure(run, flaky_registry=self.registry, baseline_policy=self.baselines)
+        result = classify_failure(run, flaky_registry=self.registry, baseline_policy=self.policy)
         self.assertEqual(result.outcome, "clean_pass")
         self.assertEqual(result.confidence, "high")
 
@@ -82,7 +83,7 @@ class TestFailureClassifier(unittest.TestCase):
             trajectory_deviation_m=1.25,
             error="cone collision after lap 1",
         )
-        result = classify_failure(run, flaky_registry=self.registry, baseline_policy=self.baselines)
+        result = classify_failure(run, flaky_registry=self.registry, baseline_policy=self.policy)
         self.assertEqual(result.outcome, "real_regression")
         self.assertEqual(result.confidence, "high")
         self.assertTrue(result.advisory_flaky)
