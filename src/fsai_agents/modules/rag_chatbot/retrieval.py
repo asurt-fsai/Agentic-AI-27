@@ -329,10 +329,9 @@ class HybridRetriever:
 
         q_vec = self.embedder.embed_query(expanded)
         doc_vecs = self.embedder.embed_documents([_chunk_searchable_text(c) for c in permitted])
-        dense_pairs = [
-            (chunk, cosine_similarity(q_vec, vec))
-            for chunk, vec in zip(permitted, doc_vecs, strict=True)
-        ]
+        dense_pairs: list[tuple[DocumentChunk, float]] = []
+        for chunk, vec in zip(permitted, doc_vecs, strict=True):
+            dense_pairs.append((chunk, cosine_similarity(q_vec, vec)))
         dense_pairs.sort(key=lambda item: (-item[1], item[0].chunk_id))
         dense_ranked = dense_pairs[:candidate_k]
         dense_map = {chunk.chunk_id: score for chunk, score in dense_ranked}

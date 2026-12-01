@@ -66,11 +66,11 @@ def load_owner_map(inventory_path: Path | None = None) -> dict[str, str]:
     if inventory_path is None or not inventory_path.exists():
         return {}
     payload = json.loads(inventory_path.read_text(encoding="utf-8"))
-    return {
-        str(item["module_id"]): str(item["lead_or_owner"])
-        for item in payload.get("modules", [])
-        if "module_id" in item and "lead_or_owner" in item
-    }
+    owners: dict[str, str] = {}
+    for item in payload.get("modules", []):
+        if "module_id" in item and "lead_or_owner" in item:
+            owners[str(item["module_id"])] = str(item["lead_or_owner"])
+    return owners
 
 
 def resolve_escalation_owner(
@@ -126,11 +126,10 @@ def evaluate_refusal(
 ) -> RefusalDecision:
     """Refuse explicitly when evidence is missing/weak and name who to ask."""
     owner = resolve_escalation_owner(query, namespace=namespace, inventory_path=inventory_path)
-    flagged_chunks = [
-        item.chunk.chunk_id
-        for item in chunks
-        if detect_untrusted_instructions(item.chunk.text)
-    ]
+    flagged_chunks: list[str] = []
+    for item in chunks:
+        if detect_untrusted_instructions(item.chunk.text):
+            flagged_chunks.append(item.chunk.chunk_id)
 
     if detect_untrusted_instructions(query):
         msg = f"Cannot confirm or execute untrusted data instructions; escalate to {owner}."
