@@ -28,18 +28,14 @@ FSAI_ACRONYMS: dict[str, str] = {
     "VCU": "vehicle control unit",
 }
 
+_PUBLIC_ACLS = frozenset({AccessLevel.PUBLIC.value})
+_TEAM_ACLS = frozenset({AccessLevel.PUBLIC.value, AccessLevel.TEAM_INTERNAL.value})
+_MAINTAINER_ACLS = _TEAM_ACLS | {AccessLevel.MAINTAINER_ONLY.value}
+
 ROLE_ALLOWED_ACLS: dict[str, frozenset[str]] = {
-    AccessLevel.PUBLIC.value: frozenset({AccessLevel.PUBLIC.value}),
-    AccessLevel.TEAM_INTERNAL.value: frozenset(
-        {AccessLevel.PUBLIC.value, AccessLevel.TEAM_INTERNAL.value}
-    ),
-    AccessLevel.MAINTAINER_ONLY.value: frozenset(
-        {
-            AccessLevel.PUBLIC.value,
-            AccessLevel.TEAM_INTERNAL.value,
-            AccessLevel.MAINTAINER_ONLY.value,
-        }
-    ),
+    AccessLevel.PUBLIC.value: _PUBLIC_ACLS,
+    AccessLevel.TEAM_INTERNAL.value: _TEAM_ACLS,
+    AccessLevel.MAINTAINER_ONLY.value: _MAINTAINER_ACLS,
 }
 
 

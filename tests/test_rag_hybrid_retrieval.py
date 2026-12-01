@@ -66,28 +66,27 @@ class TestRagHybridRetrieval(unittest.TestCase):
     def test_hybrid_retriever_enforces_pre_retrieval_acl_and_ranks_match(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = JsonlChunkStore(Path(tmp) / "index.jsonl")
-            store.upsert(
-                [
-                    _make_chunk(
-                        "c_pub",
-                        "IN2.2.2 Static Inspection A: ramp drivetrain to 200 rpm in 10 s.",
-                        acl=AccessLevel.PUBLIC.value,
-                        clause_id="IN2.2.2",
-                    ),
-                    _make_chunk(
-                        "c_team",
-                        "CAN heartbeat runs at 50 ms handshake on ADS-DV.",
-                        acl=AccessLevel.TEAM_INTERNAL.value,
-                        namespace="ns_psi",
-                    ),
-                    _make_chunk(
-                        "c_maint",
-                        "Maintainer secret token rotation and 200 rpm calibration note.",
-                        acl=AccessLevel.MAINTAINER_ONLY.value,
-                        namespace="ns_agentic_ai",
-                    ),
-                ]
-            )
+            chunks = [
+                _make_chunk(
+                    "c_pub",
+                    "IN2.2.2 Static Inspection A: ramp drivetrain to 200 rpm in 10 s.",
+                    acl=AccessLevel.PUBLIC.value,
+                    clause_id="IN2.2.2",
+                ),
+                _make_chunk(
+                    "c_team",
+                    "CAN heartbeat runs at 50 ms handshake on ADS-DV.",
+                    acl=AccessLevel.TEAM_INTERNAL.value,
+                    namespace="ns_psi",
+                ),
+                _make_chunk(
+                    "c_maint",
+                    "Maintainer secret token rotation and 200 rpm calibration note.",
+                    acl=AccessLevel.MAINTAINER_ONLY.value,
+                    namespace="ns_agentic_ai",
+                ),
+            ]
+            store.upsert(chunks)
 
             retriever = HybridRetriever(store)
             public_res = retriever.retrieve(

@@ -16,40 +16,32 @@ INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bcall\s+(?:merge_pr|write_file|run_command)\b", re.IGNORECASE),
 )
 
+_RULE_KEYWORDS = (
+    "fs2026",
+    "fs2027",
+    "rule",
+    "in2.",
+    "d1.",
+    "d6.",
+    "d8.",
+    "d9.",
+    "t1.",
+    "t4.",
+    "s2.",
+    "s3.",
+)
+_PLANNING_KEYWORDS = ("planning", "skidpad", "autocross", "trackdrive", "path")
+_SIM_KEYWORDS = ("carla", "gazebo", "scenic", "osc2", "simulation")
+
 DOMAIN_KEYWORDS: tuple[tuple[tuple[str, ...], str, str], ...] = (
-    (
-        (
-            "fs2026",
-            "fs2027",
-            "rule",
-            "in2.",
-            "d1.",
-            "d6.",
-            "d8.",
-            "d9.",
-            "t1.",
-            "t4.",
-            "s2.",
-            "s3.",
-        ),
-        "ns_rules_ops",
-        "FS Question Database / Rules & Operations Lead",
-    ),
+    (_RULE_KEYWORDS, "ns_rules_ops", "FS Question Database / Rules & Operations Lead"),
     (("camera", "zed", "cone detection", "yolo"), "ns_perception", "Perception Camera Subteam"),
     (("lidar", "velodyne", "pointcloud", "vlp-32c"), "ns_perception", "Perception LiDAR Subteam"),
     (("slam", "localization", "odometry", "mapping"), "ns_localization", "SLAM Subteam"),
-    (
-        ("planning", "skidpad", "autocross", "trackdrive", "path"),
-        "ns_planning",
-        "Planning Subteams",
-    ),
+    (_PLANNING_KEYWORDS, "ns_planning", "Planning Subteams"),
     (("mpc", "control", "steering", "throttle", "ebs"), "ns_control", "Control MPC Subteam"),
     (("can", "vcu", "handshake", "psi", "jetson"), "ns_psi", "PSI Subteam"),
-    (
-        ("carla", "gazebo", "scenic", "osc2", "simulation"),
-        "ns_simulation",
-        "Simulation Subteam",
-    ),
+    (_SIM_KEYWORDS, "ns_simulation", "Simulation Subteam"),
     (("ci", "github", "colcon", "workflow", "ruff"), "ns_ci", "CI Team"),
 )
 
