@@ -53,7 +53,8 @@ def expand_fsai_query(query: str) -> str:
             expansions.append(expansion)
     if not expansions:
         return query
-    return f"{query} {' '.join(expansions)}"
+    joined = " ".join(expansions)
+    return f"{query} {joined}"
 
 
 def filter_chunks_for_role(
@@ -184,11 +185,7 @@ def cosine_similarity(a: list[float], b: list[float]) -> float:
     return dot / (norm_a * norm_b)
 
 
-def reciprocal_rank_fusion(
-    ranked_lists: list[list[str]],
-    *,
-    k: int = 60,
-) -> dict[str, float]:
+def reciprocal_rank_fusion(ranked_lists: list[list[str]], *, k: int = 60) -> dict[str, float]:
     """Fuse multiple ranked chunk_id lists via RRF: sum(1 / (k + rank))."""
     scores: dict[str, float] = {}
     for ranked in ranked_lists:
@@ -340,13 +337,9 @@ class HybridRetriever:
         dense_ranked = dense_pairs[:candidate_k]
         dense_map = {chunk.chunk_id: score for chunk, score in dense_ranked}
 
-        rrf_scores = reciprocal_rank_fusion(
-            [
-                [chunk.chunk_id for chunk, _ in bm25_ranked],
-                [chunk.chunk_id for chunk, _ in dense_ranked],
-            ],
-            k=self.rrf_k,
-        )
+        bm25_ids = [chunk.chunk_id for chunk, _ in bm25_ranked]
+        dense_ids = [chunk.chunk_id for chunk, _ in dense_ranked]
+        rrf_scores = reciprocal_rank_fusion([bm25_ids, dense_ids], k=self.rrf_k)
 
         by_id = {chunk.chunk_id: chunk for chunk in permitted}
         fused: list[ScoredChunk] = []
