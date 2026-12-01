@@ -43,6 +43,7 @@ def assign_held_out(cases, per_outcomes=2):
         held_out.update(ids[-per_outcomes:])
     return held_out
 
+
 def make_case(run_folder, case_id, outcome, labels, source_note, settlement=None):
     case = {
         "case_id": case_id,
@@ -56,7 +57,32 @@ def make_case(run_folder, case_id, outcome, labels, source_note, settlement=None
         case["settlement"] = settlement
     return case
 
+
 def write_case(case, folder):
     path = folder / f"{case['case_id']}.json"
     path.write_text(json.dumps(case, indent=2))
     return path
+
+
+def score(cases, answers):
+    by_outcome = {outcome: {"correct": 0, "total": 0} for outcome in OUTCOMES}
+    correct = 0
+    for case in cases:
+        outcome = case["outcome"]
+        by_outcome[outcome]["total"] += 1
+        if answers.get(case["case_id"]) == outcome:
+            by_outcome[outcome]["correct"] += 1
+            correct += 1
+    return {"correct": correct, "total": len(cases), "by_outcome": by_outcome}
+
+
+def mark_held_out(cases):
+    chosen = assign_held_out(cases)
+    for case in cases:
+        case["held_out"] = case["case_id"] in chosen
+
+
+def split_cases(cases):
+    development = [case for case in cases if not case.get("held_out")]
+    held_out = [case for case in cases if case.get("held_out")]
+    return development, held_out
