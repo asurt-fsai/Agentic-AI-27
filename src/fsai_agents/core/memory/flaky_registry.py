@@ -261,9 +261,7 @@ def compute_flaky_assessment(
 
     if getting_flakier:
         if drop_detected and pass_rate_delta is not None:
-            reasons.append(
-                f"drift alert: recent pass rate dropped by {abs(pass_rate_delta):.2f}"
-            )
+            reasons.append(f"drift alert: recent pass rate dropped by {abs(pass_rate_delta):.2f}")
         else:
             reasons.append(f"drift alert: elevated recent flip rate {recent_flip_rate:.2f}")
 
@@ -275,9 +273,7 @@ def compute_flaky_assessment(
         fail_count=fail_count,
         pass_rate=round(pass_rate, 4),
         recent_pass_rate=round(recent_pass_rate, 4),
-        previous_pass_rate=(
-            round(previous_pass_rate, 4) if previous_pass_rate is not None else None
-        ),
+        previous_pass_rate=round(previous_pass_rate, 4) if previous_pass_rate is not None else None,
         pass_rate_delta=round(pass_rate_delta, 4) if pass_rate_delta is not None else None,
         flip_rate=round(flip_rate, 4),
         getting_flakier=getting_flakier,

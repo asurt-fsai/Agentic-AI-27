@@ -121,10 +121,7 @@ def classify_failure(
                     f"trajectory_deviation_m={run.trajectory_deviation_m:.3f} exceeds "
                     f"baseline limit {baseline.max_trajectory_deviation_m:.3f}"
                 )
-            if (
-                run.timing_delta_s is not None
-                and run.timing_delta_s > baseline.max_timing_delta_s
-            ):
+            if run.timing_delta_s is not None and run.timing_delta_s > baseline.max_timing_delta_s:
                 regression_detected = True
                 evidence.append(
                     f"timing_delta_s={run.timing_delta_s:.3f} exceeds "
