@@ -39,9 +39,7 @@ def _sample_chunk(text: str, *, edition: str = "FS2026-v1") -> DocumentChunk:
 
 class TestRagCitationsAndRefusal(unittest.TestCase):
     def test_verify_citations_passes_for_grounded_span_and_warns_on_fs2026(self) -> None:
-        chunk = _sample_chunk(
-            "IN2.2.2 Static Inspection A: ramp drivetrain to 200 rpm in 10 s, stop <= 5 s."
-        )
+        chunk = _sample_chunk("IN2.2.2 Static Inspection A: ramp 200 rpm in 10 s, stop <= 5 s.")
         scored = [ScoredChunk(chunk=chunk, rerank_score=0.9)]
         citations = build_citations_from_chunks(scored)
         result = verify_citations(citations, [chunk])

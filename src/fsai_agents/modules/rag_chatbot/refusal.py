@@ -133,41 +133,35 @@ def evaluate_refusal(
     ]
 
     if detect_untrusted_instructions(query):
+        msg = f"Cannot confirm or execute untrusted data instructions; escalate to {owner}."
         return RefusalDecision(
             should_refuse=True,
             reason="embedded instruction/prompt-injection detected in input",
             escalation_target=owner,
-            refusal_message=(
-                "Cannot confirm or execute embedded instructions; treated as untrusted data. "
-                f"Escalate to {owner} if clarification is needed."
-            ),
+            refusal_message=msg,
             top_score=max((c.rerank_score for c in chunks), default=0.0),
             injection_flagged_chunks=flagged_chunks,
         )
 
     if len(chunks) < min_chunks:
+        msg = f"Cannot confirm from indexed docs; ask {owner} or FS Question Database."
         return RefusalDecision(
             should_refuse=True,
             reason="no permitted retrieval chunks matched the query",
             escalation_target=owner,
-            refusal_message=(
-                "Cannot confirm from the indexed documents (not covered or outside access scope). "
-                f"Please ask {owner} or check the FS Question Database."
-            ),
+            refusal_message=msg,
             top_score=0.0,
             injection_flagged_chunks=flagged_chunks,
         )
 
     top_score = max(c.rerank_score for c in chunks)
     if top_score < min_rerank_score:
+        msg = f"Cannot confirm with sufficient confidence; ask {owner} or FS Question Database."
         return RefusalDecision(
             should_refuse=True,
             reason=f"top rerank score {top_score:.3f} below threshold {min_rerank_score:.3f}",
             escalation_target=owner,
-            refusal_message=(
-                "Cannot confirm with sufficient confidence from the retrieved passages. "
-                f"Please ask {owner} or consult the FS Question Database."
-            ),
+            refusal_message=msg,
             top_score=top_score,
             injection_flagged_chunks=flagged_chunks,
         )

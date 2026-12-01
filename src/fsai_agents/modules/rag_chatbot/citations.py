@@ -103,15 +103,10 @@ def verify_citations(
         if not cite.quoted_span.strip():
             missing_fields.append(f"{label}: missing quoted_span")
 
-        if (
-            cite.edition
-            and "FS2026" in cite.edition.upper()
-            and current_rulebook_edition not in cite.edition.upper()
-        ):
-            edition_warning = (
-                f"Indexed rulebook edition is {cite.edition}; {current_rulebook_edition} rules "
-                "not yet indexed."
-            )
+        ed_upper = cite.edition.upper()
+        if ed_upper and "FS2026" in ed_upper and current_rulebook_edition not in ed_upper:
+            prefix = f"Indexed rulebook edition is {cite.edition};"
+            edition_warning = f"{prefix} {current_rulebook_edition} rules not yet indexed."
 
         norm_span = _normalize(cite.quoted_span)
         by_id = chunks_by_source.get(cite.source_id, [])
