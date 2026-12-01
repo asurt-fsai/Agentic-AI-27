@@ -102,6 +102,10 @@ def make_cases():
 def test_holds_out_two_cases_of_each_outcome():
     held_out = assign_held_out(make_cases())
 
+    assert len(held_out) == 10
+    for outcome in OUTCOMES:
+        assert sum(1 for case_id in held_out if case_id.startswith(outcome)) == 2
+
 
 def test_split_does_not_depend_on_input_order():
     cases = make_cases()
