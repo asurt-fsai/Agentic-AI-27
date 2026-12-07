@@ -1,0 +1,71 @@
+{
+  "version": "1.0",
+  "description": "T023 canonical simulation baselines and fixed seeds for comparable deviation metrics.",
+  "baselines": [
+    {
+      "scenario_id": "acceleration",
+      "suite": "fsai_dynamic",
+      "fixed_seed": 1027,
+      "driver": "reference",
+      "runner_class": "carla_headless",
+      "baseline_run_id": "baseline-acceleration-seed1027",
+      "commit_sha": "staging",
+      "image_digest": "pending-sim-digest",
+      "storage_uri": "sim-archive://baselines/acceleration/seed-1027",
+      "max_trajectory_deviation_m": 0.35,
+      "max_timing_delta_s": 0.50
+    },
+    {
+      "scenario_id": "skidpad",
+      "suite": "fsai_dynamic",
+      "fixed_seed": 2027,
+      "driver": "reference",
+      "runner_class": "carla_headless",
+      "baseline_run_id": "baseline-skidpad-seed2027",
+      "commit_sha": "staging",
+      "image_digest": "pending-sim-digest",
+      "storage_uri": "sim-archive://baselines/skidpad/seed-2027",
+      "max_trajectory_deviation_m": 0.40,
+      "max_timing_delta_s": 0.75
+    },
+    {
+      "scenario_id": "autocross",
+      "suite": "fsai_dynamic",
+      "fixed_seed": 3027,
+      "driver": "reference",
+      "runner_class": "carla_headless",
+      "baseline_run_id": "baseline-autocross-seed3027",
+      "commit_sha": "staging",
+      "image_digest": "pending-sim-digest",
+      "storage_uri": "sim-archive://baselines/autocross/seed-3027",
+      "max_trajectory_deviation_m": 0.50,
+      "max_timing_delta_s": 1.50
+    },
+    {
+      "scenario_id": "trackdrive",
+      "suite": "fsai_dynamic",
+      "fixed_seed": 4027,
+      "driver": "reference",
+      "runner_class": "carla_headless",
+      "baseline_run_id": "baseline-trackdrive-seed4027",
+      "commit_sha": "staging",
+      "image_digest": "pending-sim-digest",
+      "storage_uri": "sim-archive://baselines/trackdrive/seed-4027",
+      "max_trajectory_deviation_m": 0.60,
+      "max_timing_delta_s": 3.00
+    },
+    {
+      "scenario_id": "demo_mission",
+      "suite": "fsai_inspection",
+      "fixed_seed": 5027,
+      "driver": "reference",
+      "runner_class": "carla_headless",
+      "baseline_run_id": "baseline-demo-mission-seed5027",
+      "commit_sha": "staging",
+      "image_digest": "pending-sim-digest",
+      "storage_uri": "sim-archive://baselines/demo_mission/seed-5027",
+      "max_trajectory_deviation_m": 0.25,
+      "max_timing_delta_s": 0.50
+    }
+  ]
+}
