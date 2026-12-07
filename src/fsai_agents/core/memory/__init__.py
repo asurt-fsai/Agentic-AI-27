@@ -29,6 +29,10 @@ from fsai_agents.core.memory.parsers import (
     LocalTextParser,
     select_parser,
 )
+from fsai_agents.core.memory.qdrant_store import (
+    QdrantChunkStore,
+    build_qdrant_acl_filter,
+)
 from fsai_agents.core.memory.store import PGVECTOR_SCHEMA_SQL, ChunkStore, JsonlChunkStore
 
 __all__ = [
@@ -47,8 +51,10 @@ __all__ = [
     "LocalTextParser",
     "PGVECTOR_SCHEMA_SQL",
     "PostgresFlakyRegistry",
+    "QdrantChunkStore",
     "SourceRecord",
     "TestRunRecord",
+    "build_qdrant_acl_filter",
     "chunk_document",
     "chunk_markdown",
     "chunk_plain_text",

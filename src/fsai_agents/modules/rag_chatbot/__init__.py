@@ -25,17 +25,29 @@ from fsai_agents.modules.rag_chatbot.retrieval import (
     reciprocal_rank_fusion,
     u_shape_order,
 )
+from fsai_agents.modules.rag_chatbot.router import (
+    FSAI_NAMESPACES,
+    AccessGuard,
+    ClassifierHook,
+    IntentRouter,
+    RoutingDecision,
+)
 
 __all__ = [
+    "AccessGuard",
     "CitationRecord",
     "CitationVerificationResult",
+    "ClassifierHook",
     "Embedder",
+    "FSAI_NAMESPACES",
     "HashedNgramEmbedder",
     "HybridRetriever",
+    "IntentRouter",
     "LexicalOverlapReranker",
     "RefusalDecision",
     "Reranker",
     "RetrievalResult",
+    "RoutingDecision",
     "ScoredChunk",
     "bm25_score_chunks",
     "build_citations_from_chunks",
