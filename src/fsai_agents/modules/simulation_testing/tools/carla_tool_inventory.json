@@ -1,0 +1,57 @@
+[
+  {
+    "name": "cancel_run",
+    "classification": "control",
+    "reason": "Signals the owned job worker, which stops its CARLA launcher on the scenario path and finalizes any active recording."
+  },
+  {
+    "name": "generate_track",
+    "classification": "write",
+    "reason": "Creates a track output directory and exports cone files, a Trackdraw project, a centerline, and validation metadata when generation meets the requested expectation."
+  },
+  {
+    "name": "get_run",
+    "classification": "read",
+    "reason": "Reads job reports and worker process metadata, deriving an early-exit status in memory."
+  },
+  {
+    "name": "list_rulebooks",
+    "classification": "read",
+    "reason": "Lists eligible rulebook files and returns the Trackdraw defaults resource URI."
+  },
+  {
+    "name": "read_rulebook",
+    "classification": "read",
+    "reason": "Reads rulebook text directly or extracts PDF pages with pdftotext directed to standard output."
+  },
+  {
+    "name": "record_bag",
+    "classification": "write",
+    "reason": "Starts a ROS 2 recording against the existing session and persists the bag, logs, and job reports."
+  },
+  {
+    "name": "run_scenario",
+    "classification": "control",
+    "reason": "Queues a worker that starts and stops a dedicated CARLA session and can publish driving commands or a controller goal."
+  },
+  {
+    "name": "set_weather",
+    "classification": "write",
+    "reason": "Applies CARLA weather settings and persists temperature or timed-rain settings when they change."
+  },
+  {
+    "name": "simulator_status",
+    "classification": "write",
+    "reason": "The optional live probe creates a temporary ROS 2 node and subscription endpoints in the active session's ROS graph."
+  },
+  {
+    "name": "track_importer",
+    "classification": "control",
+    "reason": "The place-car action applies braking, zeros the hero vehicle's velocities, and repositions it in the live world."
+  },
+  {
+    "name": "weather_status",
+    "classification": "read",
+    "reason": "Reads CARLA weather, vehicle telemetry and physics, and saved road-weather data to report current conditions."
+  }
+]
