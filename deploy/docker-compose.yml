@@ -1,0 +1,59 @@
+include:
+  - path: ./langfuse/docker-compose.yml
+    env_file: ./.env
+
+services:
+  app-postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${APP_DB_USER:?set in deploy/.env}
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:?set in deploy/.env}
+      POSTGRES_DB: ${APP_DB_NAME:?set in deploy/.env}
+    ports:
+      - "127.0.0.1:5433:5432"     # 5433 on your machine; Langfuse's Postgres is separate
+    volumes:
+      - app_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${APP_DB_USER} -d ${APP_DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.2  
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+
+  agent:
+    build:
+      context: ..
+      dockerfile: deploy/agent/Dockerfile
+    env_file: ./.env
+    environment:
+      DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@app-postgres:5432/${APP_DB_NAME}
+      QDRANT_URL: http://qdrant:6333
+      LANGFUSE_HOST: http://langfuse-web:3000
+      OLLAMA_BASE_URL: http://host.docker.internal:11434/v1
+    healthcheck:
+      test: ["CMD", "python", "/app/healthcheck.py"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      app-postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      langfuse-web:
+        condition: service_started
+    restart: unless-stopped
+    
+
+volumes:
+  app_postgres_data:
+  qdrant_data:
