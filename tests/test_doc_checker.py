@@ -1,13 +1,13 @@
 from pypdf import PdfWriter
 
 from fsai_agents.modules.github_automation.doc_checker import (
-    check_adr_length,
-    check_adr_items,
-    check_adr_diagram,
     check_adr,
-    check_asf_length,
-    check_asf_items,
+    check_adr_diagram,
+    check_adr_items,
+    check_adr_length,
     check_asf,
+    check_asf_items,
+    check_asf_length,
     load_pdf,
 )
 
