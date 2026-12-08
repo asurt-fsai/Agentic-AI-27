@@ -12,6 +12,7 @@ dependencies = [
     "langfuse",
     "langgraph-checkpoint-postgres",
     "psycopg[binary,pool]",
+    "pypdf",
 ]
 
 [project.optional-dependencies]
