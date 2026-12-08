@@ -13,6 +13,16 @@ BATCHES = [
 ]
 
 
+def run_summary(run_folder, result):
+    completed = bool(result.get("completed"))
+    return {
+        "run_id": run_folder.name,
+        "state": "complete" if completed else "failed",
+        "error": None if completed else result.get("reason"),
+        "driver": "",
+    }
+
+
 def main(rosbags_folder, cases_folder):
     rosbags = Path(rosbags_folder)
     cases_folder = Path(cases_folder)
@@ -33,6 +43,7 @@ def main(rosbags_folder, cases_folder):
                 outcome="clean_pass",
                 labels=("clean_pass", None),
                 source_note=note,
+                run=run_summary(run_folder, result),
             )
             print(write_case(case, cases_folder))
 

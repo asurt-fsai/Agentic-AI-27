@@ -194,3 +194,22 @@ def test_split_cases_separates_development_from_held_out():
 
     assert [case["case_id"] for case in development] == ["a"]
     assert [case["case_id"] for case in held_out] == ["b"]
+
+
+def test_make_case_keeps_the_run_summary(tmp_path):
+    run_folder = tmp_path / "run1"
+    make_run(run_folder)
+
+    case = make_case(run_folder, "case-1", "clearn_pass", ("clean_pass", None), "note")
+
+    assert case["run"] == load_run(run_folder)
+
+
+def test_make_case_uses_the_run_summary_it_is_given(tmp_path):
+    run = {"run_id": "r", "state": "complete", "error": None, "driver": ""}
+
+    case = make_case(
+        tmp_path / "run1", "case-1", "clean_pass", ("clean_pass", None), "note", run=run
+    )
+
+    assert case["run"] == run

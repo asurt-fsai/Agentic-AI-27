@@ -40,3 +40,6 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "model_eval: slow model evaluation, run nightly and not on every pull request",
+]

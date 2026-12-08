@@ -44,13 +44,14 @@ def assign_held_out(cases, per_outcomes=2):
     return held_out
 
 
-def make_case(run_folder, case_id, outcome, labels, source_note, settlement=None):
+def make_case(run_folder, case_id, outcome, labels, source_note, settlement=None, run=None):
     case = {
         "case_id": case_id,
         "source_run": run_folder.name,
         "outcome": outcome,
         "labels": dict(zip(LABELERS, labels, strict=True)),
         "source_note": source_note,
+        "run": run if run is not None else load_run(run_folder),
         "held_out": False,
     }
     if settlement:
