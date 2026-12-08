@@ -1,0 +1,47 @@
+name: stale-branches
+
+on:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Days without a commit before a branch counts as stale"
+        default: "30"
+  pull_request:
+    paths:
+      - ".github/workflows/stale-branches.yml"
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - name: Build the report
+        env:
+          DAYS: ${{ inputs.days || '30' }}
+        run: python scripts/check_repo.py --stale --days "$DAYS" > stale-report.md
+      - name: Show the report on the run page
+        run: cat stale-report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Post the report as an issue
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number=$(gh issue list --state open --search "Stale branch report in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file stale-report.md
+          else
+            gh issue create --title "Stale branch report" --body-file stale-report.md
+          fi
