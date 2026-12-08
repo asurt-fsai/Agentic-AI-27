@@ -1,6 +1,16 @@
 import json
 
-from fsai_agents.evaluation.sim_case import OUTCOMES, assign_held_out, load_run, validate_case
+from fsai_agents.evaluation.sim_case import (
+    OUTCOMES,
+    assign_held_out,
+    load_run,
+    make_case,
+    mark_held_out,
+    score,
+    split_cases,
+    validate_case,
+    write_case,
+)
 
 
 def make_run(folder, state="complete", error=None):
@@ -111,3 +121,76 @@ def test_split_does_not_depend_on_input_order():
     cases = make_cases()
 
     assert assign_held_out(cases) == assign_held_out(list(reversed(cases)))
+
+
+def test_make_case_builds_a_valid_case(tmp_path):
+    run_folder = tmp_path / "run1"
+    make_run(run_folder)
+
+    case = make_case(
+        run_folder,
+        case_id="case-001",
+        outcome="clean_pass",
+        labels=("clean_pass", "clean_pass"),
+        source_note="README says complete and verified",
+    )
+    assert case["source_run"] == "run1"
+    assert case["held_out"] is False
+    assert validate_case(case) == []
+
+
+def test_write_case_saves_a_json_file(tmp_path):
+    case = good_case()
+
+    path = write_case(case, tmp_path)
+
+    assert path.name == "case-001.json"
+    assert json.loads(path.read_text()) == case
+
+
+def test_score_counts_correct_answers():
+    cases = [
+        {"case_id": "a", "outcome": "clean_pass"},
+        {"case_id": "b", "outcome": "real_regression"},
+    ]
+    answers = {"a": "clean_pass", "b": "known_flaky"}
+
+    result = score(cases, answers)
+
+    assert result["correct"] == 1
+    assert result["total"] == 2
+    assert result["by_outcome"]["real_regression"] == {"correct": 0, "total": 1}
+
+
+def test_agent_that_always_says_clean_pass_fails_on_a_mixed_set():
+    cases = [
+        {"case_id": "a", "outcome": "clean_pass"},
+        {"case_id": "b", "outcome": "real_regression"},
+        {"case_id": "c", "outcome": "scenario_error"},
+        {"case_id": "d", "outcome": "known_flaky"},
+    ]
+    answers = {case["case_id"]: "clean_pass" for case in cases}
+
+    result = score(cases, answers)
+
+    assert result["correct"] == 1
+
+
+def test_mark_held_out_sets_the_flag_on_the_chosen_cases():
+    cases = make_cases()
+
+    mark_held_out(cases)
+
+    assert sum(1 for case in cases if case["held_out"]) == 10
+
+
+def test_split_cases_separates_development_from_held_out():
+    cases = [
+        {"case_id": "a", "outcome": "clean_pass", "held_out": False},
+        {"case_id": "b", "outcome": "clean_pass", "held_out": True},
+    ]
+
+    development, held_out = split_cases(cases)
+
+    assert [case["case_id"] for case in development] == ["a"]
+    assert [case["case_id"] for case in held_out] == ["b"]
