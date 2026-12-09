@@ -66,6 +66,7 @@ pub struct App {
     pub latency_ms: f64,
     pub status_line: String,
     pub scroll: u16,
+    pub auto_scroll: bool,
     pub last_query: Option<String>,
     pub should_quit: bool,
 }
@@ -88,6 +89,7 @@ impl App {
             latency_ms: 0.0,
             status_line: "Ready | Off-vehicle read-only assistant".to_string(),
             scroll: 0,
+            auto_scroll: true,
             last_query: None,
             should_quit: false,
         }
@@ -108,6 +110,7 @@ impl App {
     }
 
     pub fn scroll_up(&mut self) {
+        self.auto_scroll = false;
         self.scroll = self.scroll.saturating_sub(2);
     }
 
@@ -121,6 +124,7 @@ impl App {
             return;
         }
         self.input.clear();
+        self.auto_scroll = true;
         self.history.push(ChatEntry::User {
             role: self.role,
             text: query.clone(),

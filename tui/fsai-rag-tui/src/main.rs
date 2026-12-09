@@ -265,4 +265,24 @@ mod tests {
         assert!(rendered.contains("IN2.2.2"));
         assert!(rendered.contains("EDITION NOTICE"));
     }
+
+    #[test]
+    fn test_markdown_parser_strips_raw_markers() {
+        use ratatui::style::Style;
+
+        let heading = ui::parse_markdown_line("### Static Inspection A", Style::default());
+        let h_text: String = heading.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(h_text, "Static Inspection A");
+
+        let bullet = ui::parse_markdown_line(
+            "- **IN2.2.2** [1]: ramp to `200 rpm` in 10 s",
+            Style::default(),
+        );
+        let b_text: String = bullet.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert!(b_text.contains("▸ "));
+        assert!(b_text.contains("IN2.2.2"));
+        assert!(b_text.contains("200 rpm"));
+        assert!(!b_text.contains("**"));
+        assert!(!b_text.contains('`'));
+    }
 }
