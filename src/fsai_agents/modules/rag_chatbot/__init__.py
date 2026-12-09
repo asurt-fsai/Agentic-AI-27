@@ -4,6 +4,17 @@ from fsai_agents.modules.rag_chatbot.citations import (
     build_citations_from_chunks,
     verify_citations,
 )
+from fsai_agents.modules.rag_chatbot.feedback import (
+    FeedbackRecord,
+    JsonlFeedbackStore,
+    scrub_feedback_text,
+)
+from fsai_agents.modules.rag_chatbot.graph import (
+    RagGraphState,
+    RagPipeline,
+    RagResponse,
+    build_rag_graph,
+)
 from fsai_agents.modules.rag_chatbot.refusal import (
     RefusalDecision,
     detect_untrusted_instructions,
@@ -32,18 +43,36 @@ from fsai_agents.modules.rag_chatbot.router import (
     IntentRouter,
     RoutingDecision,
 )
+from fsai_agents.modules.rag_chatbot.synthesizer import (
+    AnswerGenerator,
+    CrossModuleRetrievalResult,
+    CrossModuleRetriever,
+    GroundedExtractiveGenerator,
+    ModelGatewayGenerator,
+    resolve_egress_route,
+)
 
 __all__ = [
     "AccessGuard",
+    "AnswerGenerator",
     "CitationRecord",
     "CitationVerificationResult",
     "ClassifierHook",
+    "CrossModuleRetrievalResult",
+    "CrossModuleRetriever",
     "Embedder",
     "FSAI_NAMESPACES",
+    "FeedbackRecord",
+    "GroundedExtractiveGenerator",
     "HashedNgramEmbedder",
     "HybridRetriever",
     "IntentRouter",
+    "JsonlFeedbackStore",
     "LexicalOverlapReranker",
+    "ModelGatewayGenerator",
+    "RagGraphState",
+    "RagPipeline",
+    "RagResponse",
     "RefusalDecision",
     "Reranker",
     "RetrievalResult",
@@ -51,13 +80,16 @@ __all__ = [
     "ScoredChunk",
     "bm25_score_chunks",
     "build_citations_from_chunks",
+    "build_rag_graph",
     "cosine_similarity",
     "detect_untrusted_instructions",
     "evaluate_refusal",
     "expand_fsai_query",
     "filter_chunks_for_role",
     "reciprocal_rank_fusion",
+    "resolve_egress_route",
     "resolve_escalation_owner",
+    "scrub_feedback_text",
     "u_shape_order",
     "verify_citations",
 ]
