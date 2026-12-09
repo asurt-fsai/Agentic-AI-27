@@ -238,7 +238,9 @@ class GitHubSwarmGraph:
         review_result = self._reviewer.review(pr)
         audit.append(self._audit_entry("pr_reviewer", review_result.action, review_result.verdict))
 
-        summary_result = self._summary_agent.summarize_and_comment(pr, post=post_summary)
+        summary_result = self._summary_agent.summarize_and_comment(
+            pr, post=post_summary, review=review_result
+        )
         audit.append(self._audit_entry("pr_summary", summary_result.action, summary_result.verdict))
 
         explanation: ConflictExplanation | None = None
