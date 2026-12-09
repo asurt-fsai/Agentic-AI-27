@@ -10,7 +10,6 @@ Coordinates:
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -45,48 +44,10 @@ from fsai_agents.modules.github_automation.pr_summary_agent import (
     build_pr_reviewer_policy,
     build_pr_summary_policy,
 )
-
-BRANCH_TYPES: tuple[str, ...] = (
-    "feature",
-    "fix",
-    "docs",
-    "chore",
-    "test",
-    "refactor",
-    "setup",
+from fsai_agents.modules.github_automation.repo_rules import (
+    check_branch_name,
+    check_commit_message,
 )
-EXEMPT_BRANCHES: tuple[str, ...] = (
-    "main",
-    "staging",
-    "develop",
-    "simulation-testing",
-    "github-automation",
-    "control-tuning",
-    "notion-automation",
-    "log_monitoring",
-    "rag_chatbot",
-    "ros2_ci",
-)
-BRANCH_PATTERN = re.compile(r"(" + "|".join(BRANCH_TYPES) + r")/[a-z0-9]+(-[a-z0-9]+)*")
-COMMIT_TYPES: tuple[str, ...] = (
-    "feat",
-    "fix",
-    "docs",
-    "style",
-    "refactor",
-    "test",
-    "chore",
-    "ci",
-    "perf",
-    "build",
-)
-COMMIT_PATTERN = re.compile(r"(" + "|".join(COMMIT_TYPES) + r")(\([a-zA-Z0-9_./-]+\))?!?: \S.*")
-MERGE_PREFIXES: tuple[str, ...] = (
-    "Merge pull request",
-    "Merge branch",
-    "Merge remote-tracking branch",
-)
-COMMIT_SUBJECT_LIMIT = 72
 
 
 @dataclass(frozen=True)
@@ -184,30 +145,6 @@ def build_github_swarm_policies() -> dict[str, Policy]:
     }
 
 
-def check_branch_name(branch_name: str) -> list[str]:
-    """Validate branch naming convention without deleting or modifying branches."""
-    if branch_name in EXEMPT_BRANCHES:
-        return []
-    if BRANCH_PATTERN.fullmatch(branch_name):
-        return []
-    allowed = ", ".join(BRANCH_TYPES)
-    return [f"Branch '{branch_name}' does not match type/short-name ({allowed})."]
-
-
-def check_commit_message(message: str) -> list[str]:
-    """Validate Conventional Commit subject line (report only)."""
-    lines = message.strip().splitlines()
-    first_line = lines[0] if lines else ""
-    if first_line.startswith(MERGE_PREFIXES):
-        return []
-    if not COMMIT_PATTERN.fullmatch(first_line):
-        return [f"Commit '{first_line}' does not match type(scope): subject."]
-    if len(first_line) > COMMIT_SUBJECT_LIMIT:
-        limit = COMMIT_SUBJECT_LIMIT
-        return [f"Commit subject length {len(first_line)} exceeds {limit} chars."]
-    return []
-
-
 class GitHubSwarmGraph:
     """Coordinates controller, PR review/summary, Git helper, and conflict patch agents."""
 
@@ -285,7 +222,7 @@ class GitHubSwarmGraph:
         *,
         commit_messages: Sequence[str] = (),
         conflicted_files: dict[str, str] | None = None,
-        post_summary: bool = True,
+        post_summary: bool = False,
     ) -> GitHubSwarmResult:
         """Execute the full policy-checked GitHub swarm workflow for a PR."""
         audit: list[SwarmAuditEntry] = []

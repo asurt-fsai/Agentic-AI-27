@@ -23,6 +23,7 @@ from fsai_agents.core.policy.sensitivity import (
     find_sensitive_content,
     is_path_excluded,
 )
+from fsai_agents.modules.github_automation.repo_rules import MERGE_PREFIXES
 
 GIT_HELPER_DENY_PREFIXES: tuple[str, ...] = (
     "git.commit",
@@ -35,6 +36,12 @@ GIT_HELPER_DENY_PREFIXES: tuple[str, ...] = (
     "git.stage",
     "git.merge",
     "git.delete",
+    "git.add",
+    "git.restore",
+    "git.switch",
+    "git.stash",
+    "git.cherry_pick",
+    "git.clean",
     "github.merge",
     "github.push",
     "github.delete",
@@ -463,7 +470,7 @@ def _describe_hunk(hunk: ConflictHunk) -> str:
         theirs_s = ", ".join(hunk.theirs_symbols) if hunk.theirs_symbols else "none"
         parts.append(f"Symbols touched — ours: [{ours_s}]; theirs: [{theirs_s}].")
     if hunk.conflict_type == "whitespace_only":
-        parts.append("Both sides have identical non-whitespace tokens.")
+        parts.append("Both sides are identical after trimming each line.")
     elif hunk.conflict_type == "import_conflict":
         parts.append("Both sides modified Python imports; check for duplicate or unused imports.")
     elif hunk.conflict_type == "deletion_vs_modification":
@@ -753,7 +760,7 @@ class GitHelper:
                 head = f"Flagged untrusted instruction pattern in commit `{entry.sha}` ({joined})"
                 warnings.append(f"{head}; sanitized as plain data.")
 
-            if entry.subject.startswith(("Merge pull request", "Merge branch")):
+            if entry.subject.startswith(MERGE_PREFIXES):
                 continue
 
             if entry.breaking:

@@ -17,7 +17,7 @@ from typing import Any, Protocol
 ALLOWED_APP_PERMISSIONS: dict[str, str] = {
     "metadata": "read",
     "contents": "read",
-    "pull_requests": "write",
+    "pull_requests": "read",
     "issues": "write",
 }
 

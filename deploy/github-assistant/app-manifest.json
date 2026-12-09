@@ -5,7 +5,7 @@
   "default_permissions": {
     "metadata": "read",
     "contents": "read",
-    "pull_requests": "write",
+    "pull_requests": "read",
     "issues": "write"
   },
   "default_events": [

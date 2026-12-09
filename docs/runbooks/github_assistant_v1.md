@@ -11,8 +11,8 @@
 2. GitHub App registered on the `asurt-fsai` organization using `deploy/github-assistant/app-manifest.json`:
    - `metadata: read`
    - `contents: read`
-   - `pull_requests: write` (PR comments only)
-   - `issues: write` (issue/PR thread comments only)
+   - `pull_requests: read` (read PR metadata only)
+   - `issues: write` (PR comments use the issue comments endpoint, so this is the only write scope)
    - **Verify explicitly:** `contents` is NOT `write`, `administration` is NOT granted, `workflows` is NOT granted.
 3. GitHub App private key (`.pem`) stored outside Git (never committed) and referenced via `GITHUB_APP_PEM_HOST_PATH` in `deploy/.env`.
 
