@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import tomllib
-
 from fsai_agents.integrations.github_app import validate_app_permissions
 from fsai_agents.modules.github_automation.service import REQUIRED_ENV
 
@@ -68,8 +66,8 @@ def test_the_runbook_explains_the_webhook_and_a_real_trial() -> None:
 
 
 def test_the_jwt_library_is_a_declared_dependency() -> None:
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    assert any(dep.lower().startswith("pyjwt") for dep in project["dependencies"])
+    # Plain text check: tomllib only exists on Python 3.11+, and the project allows 3.10.
+    assert '"PyJWT[crypto]"' in (ROOT / "pyproject.toml").read_text()
 
 
 def test_the_env_example_lists_the_webhook_secret() -> None:
