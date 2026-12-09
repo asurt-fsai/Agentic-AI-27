@@ -78,6 +78,10 @@ def _run_json_stdio(
     default_role: str,
     default_offline: bool,
 ) -> int:
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     while True:
         line = sys.stdin.readline()
         if not line:
@@ -96,7 +100,7 @@ def _run_json_stdio(
             )
         except Exception as exc:
             out = {"type": "error", "error": str(exc)}
-        sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+        sys.stdout.write(json.dumps(out, ensure_ascii=True) + "\n")
         sys.stdout.flush()
     return 0
 

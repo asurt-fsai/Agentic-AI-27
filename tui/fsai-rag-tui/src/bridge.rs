@@ -24,7 +24,9 @@ impl PythonStdioBridge {
         use_llm: bool,
     ) -> Result<Self, String> {
         let mut cmd = Command::new(python_bin);
-        cmd.arg("-u")
+        cmd.env("PYTHONUTF8", "1")
+            .env("PYTHONIOENCODING", "utf-8")
+            .arg("-u")
             .arg(script_path)
             .arg("--json-stdio")
             .arg("--backend")
