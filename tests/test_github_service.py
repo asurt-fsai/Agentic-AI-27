@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import queue
+import socket
 import threading
 import urllib.error
 import urllib.request
@@ -430,10 +431,15 @@ def test_ping_and_other_events_are_acknowledged_but_not_queued() -> None:
         assert app.jobs.qsize() == 0
 
 
-def test_oversized_body_is_refused() -> None:
+def test_oversized_body_is_refused_before_it_is_read() -> None:
+    # Only the headers are sent. The server must answer 413 without waiting for a body,
+    # which also keeps this test from racing a closing socket.
     with FrontDoor() as (url, app):
-        body = b"x" * 1_100_000
-        assert post(f"{url}/webhook", body, headers(body)) == 413
+        port = int(url.rsplit(":", 1)[1])
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+            conn.sendall(b"POST /webhook HTTP/1.1\r\nHost: x\r\nContent-Length: 2000000\r\n\r\n")
+            reply = conn.recv(200)
+        assert b" 413 " in reply.split(b"\r\n")[0]
         assert app.jobs.qsize() == 0
 
 
