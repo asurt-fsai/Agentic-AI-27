@@ -14,6 +14,7 @@ EXEMPT_BRANCHES = (
 
 BRANCH_PATTERN = re.compile(r"(" + "|".join(BRANCH_TYPES) + r")/[a-z0-9]+(-[a-z0-9]+)*")
 
+
 def check_branch_name(name):
     if name in EXEMPT_BRANCHES:
         return []
@@ -22,8 +23,9 @@ def check_branch_name(name):
     return [
         f"Branch '{name}' does not match type/short-name. "
         f"The type is one of {', '.join(BRANCH_TYPES)}, "
-        "then lowercase letters, digits and hyphens only"      
+        "then lowercase letters, digits and hyphens only"
     ]
+
 
 COMMIT_TYPES = ("feat", "fix", "docs", "style", "refactor", "test", "chore", "ci")
 
@@ -49,7 +51,7 @@ def check_commit_message(message):
             f"Commit message first line is {len(first_line)} characters, "
             f"the limit is {COMMIT_LIMIT}"
         ]
-    return [] 
+    return []
 
 
 STALE_DAYS = 30
@@ -65,6 +67,7 @@ def find_stale_branches(branches, today, days=STALE_DAYS):
             stale.append((name, age))
     return sorted(stale, key=lambda item: item[1], reverse=True)
 
+
 def format_stale_report(stale, days=STALE_DAYS):
     lines = ["## Stale branches", ""]
     if not stale:
@@ -77,7 +80,6 @@ def format_stale_report(stale, days=STALE_DAYS):
     for name, age in stale:
         lines.append(f"| {name} | {age} |")
     return "\n".join(lines)
-
 
 
 def parse_branch_list(text):

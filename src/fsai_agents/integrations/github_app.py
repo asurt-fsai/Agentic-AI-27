@@ -17,23 +17,26 @@ from typing import Any, Protocol
 ALLOWED_APP_PERMISSIONS: dict[str, str] = {
     "metadata": "read",
     "contents": "read",
-    "pull_requests": "write",
+    "pull_requests": "read",
     "issues": "write",
 }
 
-FORBIDDEN_WRITE_SCOPES: frozenset[str] = frozenset(
-    {
-        "contents",
-        "administration",
-        "actions",
-        "workflows",
-        "deployments",
-        "members",
-        "organization_administration",
-        "repository_hooks",
-        "secrets",
-    }
-)
+_FORBIDDEN_SCOPES = {
+    "contents",
+    "administration",
+    "actions",
+    "workflows",
+    "deployments",
+    "members",
+    "organization_administration",
+    "repository_hooks",
+    "secrets",
+}
+MAX_COMMENT_PAGES = 10
+MAX_FILE_PAGES = 30
+MAX_COMMIT_PAGES = 10
+
+FORBIDDEN_WRITE_SCOPES: frozenset[str] = frozenset(_FORBIDDEN_SCOPES)
 
 
 class HttpTransport(Protocol):
@@ -45,7 +48,7 @@ class HttpTransport(Protocol):
         url: str,
         headers: dict[str, str],
         payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]: ...
+    ) -> Any: ...
 
 
 class UrllibHttpTransport:
@@ -60,7 +63,7 @@ class UrllibHttpTransport:
         url: str,
         headers: dict[str, str],
         payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> Any:
         body = json.dumps(payload).encode("utf-8") if payload is not None else None
         req = urllib.request.Request(url=url, data=body, headers=headers, method=method)
         with urllib.request.urlopen(req, timeout=self._timeout) as resp:
@@ -90,22 +93,18 @@ def validate_app_permissions(permissions: Mapping[str, str]) -> None:
         clean_scope = scope.strip().lower()
         clean_level = level.strip().lower()
         if clean_scope in FORBIDDEN_WRITE_SCOPES and clean_level != "read":
-            raise PermissionError(
-                f"Forbidden elevated GitHub App scope: {clean_scope!r}={clean_level!r}."
-            )
+            msg = f"Forbidden elevated GitHub App scope: {clean_scope!r}={clean_level!r}."
+            raise PermissionError(msg)
         allowed_level = ALLOWED_APP_PERMISSIONS.get(clean_scope)
         if allowed_level is None:
-            raise PermissionError(
-                f"Unallowlisted GitHub App scope: {clean_scope!r}={clean_level!r}."
-            )
+            msg = f"Unallowlisted GitHub App scope: {clean_scope!r}={clean_level!r}."
+            raise PermissionError(msg)
         if allowed_level == "read" and clean_level != "read":
-            raise PermissionError(
-                f"Scope {clean_scope!r} must be 'read', got {clean_level!r}."
-            )
+            msg = f"Scope {clean_scope!r} must be 'read', got {clean_level!r}."
+            raise PermissionError(msg)
         if clean_level not in ("read", "write"):
-            raise PermissionError(
-                f"Invalid permission level {clean_level!r} for scope {clean_scope!r}."
-            )
+            msg = f"Invalid permission level {clean_level!r} for scope {clean_scope!r}."
+            raise PermissionError(msg)
 
 
 def _parse_iso_utc(value: str) -> datetime:
@@ -142,16 +141,13 @@ class GitHubAppTokenManager:
     def get_token(self) -> ShortLivedToken:
         """Return a valid short-lived installation token, refreshing if near expiry."""
         now = self._clock()
-        if self._cached is not None and not self._cached.is_expired(
-            now=now, skew_seconds=self._skew_seconds
-        ):
+        skew = self._skew_seconds
+        if self._cached is not None and not self._cached.is_expired(now=now, skew_seconds=skew):
             return self._cached
 
         app_jwt = self._jwt_signer(self._app_id, now)
-        url = (
-            f"{self._api_base_url}/app/installations/"
-            f"{self._installation_id}/access_tokens"
-        )
+        inst_id = self._installation_id
+        url = f"{self._api_base_url}/app/installations/{inst_id}/access_tokens"
         headers = {
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {app_jwt}",
@@ -204,10 +200,8 @@ class GitHubAppCommentClient:
         """Post a comment on a pull request via the GitHub Issues Comments API."""
         token = self._token_manager.get_token()
         validate_app_permissions(token.permissions)
-        url = (
-            f"{self._api_base_url}/repos/{self._owner}/{self._repo}"
-            f"/issues/{pr_number}/comments"
-        )
+        repo_slug = f"{self._owner}/{self._repo}"
+        url = f"{self._api_base_url}/repos/{repo_slug}/issues/{pr_number}/comments"
         headers = {
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token.token}",
@@ -220,3 +214,89 @@ class GitHubAppCommentClient:
             headers=headers,
             payload={"body": body},
         )
+
+    def upsert_pr_comment(self, pr_number: int, body: str, marker: str) -> dict[str, Any]:
+        """Update the comment that carries `marker`, or create it if there is none."""
+        token = self._token_manager.get_token()
+        validate_app_permissions(token.permissions)
+        headers = _api_headers(token.token)
+        base = f"{self._api_base_url}/repos/{self._owner}/{self._repo}/issues"
+        for page in range(1, MAX_COMMENT_PAGES + 1):
+            batch = self._transport.request_json(
+                "GET", f"{base}/{pr_number}/comments?per_page=100&page={page}", headers
+            )
+            for comment in batch:
+                if marker in str(comment.get("body", "")):
+                    return self._transport.request_json(
+                        "PATCH",
+                        f"{base}/comments/{comment['id']}",
+                        headers,
+                        payload={"body": body},
+                    )
+            if len(batch) < 100:
+                break
+        return self.post_pr_comment(pr_number, body)
+
+
+class GitHubAppReadClient:
+    """Read-only GitHub client for pull request files and commits (GET requests only)."""
+
+    def __init__(
+        self,
+        *,
+        token_manager: GitHubAppTokenManager,
+        owner: str,
+        repo: str,
+        transport: HttpTransport | None = None,
+        api_base_url: str = "https://api.github.com",
+    ) -> None:
+        self._token_manager = token_manager
+        self._owner = owner
+        self._repo = repo
+        self._transport = transport or UrllibHttpTransport()
+        self._api_base_url = api_base_url.rstrip("/")
+
+    def _get_pages(self, path: str, per_page: int, max_pages: int) -> list[dict[str, Any]]:
+        token = self._token_manager.get_token()
+        validate_app_permissions(token.permissions)
+        headers = _api_headers(token.token)
+        items: list[dict[str, Any]] = []
+        for page in range(1, max_pages + 1):
+            url = (
+                f"{self._api_base_url}/repos/{self._owner}/{self._repo}{path}"
+                f"?per_page={per_page}&page={page}"
+            )
+            batch = self._transport.request_json("GET", url, headers)
+            items.extend(batch)
+            if len(batch) < per_page:
+                break
+        return items
+
+    def list_pr_files(self, pr_number: int, per_page: int = 100) -> list[dict[str, Any]]:
+        """Return the changed files of a pull request (up to 30 pages)."""
+        return self._get_pages(f"/pulls/{pr_number}/files", per_page, MAX_FILE_PAGES)
+
+    def list_pr_commits(self, pr_number: int, per_page: int = 100) -> list[dict[str, Any]]:
+        """Return the commits of a pull request (up to 10 pages)."""
+        return self._get_pages(f"/pulls/{pr_number}/commits", per_page, MAX_COMMIT_PAGES)
+
+
+def _api_headers(token: str) -> dict[str, str]:
+    return {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def make_jwt_signer(private_key_pem: str) -> Callable[[str, datetime], str]:
+    """Return a signer that makes the 10-minute RS256 JWT GitHub asks of an App."""
+    import jwt
+
+    def sign(app_id: str, now: datetime) -> str:
+        current = int(now.timestamp())
+        claims = {"iat": current - 60, "exp": current + 540, "iss": app_id}
+        return jwt.encode(claims, private_key_pem, algorithm="RS256")
+
+    return sign

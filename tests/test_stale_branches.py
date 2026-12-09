@@ -5,7 +5,7 @@ import pytest
 from fsai_agents.modules.github_automation.repo_rules import (
     find_stale_branches,
     format_stale_report,
-    )
+)
 
 TODAY = date(2026, 12, 8)
 
@@ -44,7 +44,6 @@ def test_the_number_of_days_can_be_changed():
     branches = [("feature/x", date(2026, 11, 25))]
     assert find_stale_branches(branches, TODAY) == []
     assert find_stale_branches(branches, TODAY, days=10) == [("feature/x", 13)]
-
 
 
 def test_the_report_lists_each_branch_with_its_age():

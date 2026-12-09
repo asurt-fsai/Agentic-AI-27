@@ -10,7 +10,6 @@ Coordinates:
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -45,50 +44,10 @@ from fsai_agents.modules.github_automation.pr_summary_agent import (
     build_pr_reviewer_policy,
     build_pr_summary_policy,
 )
-
-BRANCH_TYPES: tuple[str, ...] = (
-    "feature",
-    "fix",
-    "docs",
-    "chore",
-    "test",
-    "refactor",
-    "setup",
+from fsai_agents.modules.github_automation.repo_rules import (
+    check_branch_name,
+    check_commit_message,
 )
-EXEMPT_BRANCHES: tuple[str, ...] = (
-    "main",
-    "staging",
-    "develop",
-    "simulation-testing",
-    "github-automation",
-    "control-tuning",
-    "notion-automation",
-    "log_monitoring",
-    "rag_chatbot",
-    "ros2_ci",
-)
-BRANCH_PATTERN = re.compile(r"(" + "|".join(BRANCH_TYPES) + r")/[a-z0-9]+(-[a-z0-9]+)*")
-COMMIT_TYPES: tuple[str, ...] = (
-    "feat",
-    "fix",
-    "docs",
-    "style",
-    "refactor",
-    "test",
-    "chore",
-    "ci",
-    "perf",
-    "build",
-)
-COMMIT_PATTERN = re.compile(
-    r"(" + "|".join(COMMIT_TYPES) + r")(\([a-zA-Z0-9_./-]+\))?!?: \S.*"
-)
-MERGE_PREFIXES: tuple[str, ...] = (
-    "Merge pull request",
-    "Merge branch",
-    "Merge remote-tracking branch",
-)
-COMMIT_SUBJECT_LIMIT = 72
 
 
 @dataclass(frozen=True)
@@ -151,16 +110,16 @@ class GitHubSwarmResult:
     audit_trail: tuple[SwarmAuditEntry, ...]
 
     def to_dict(self) -> dict[str, Any]:
+        if self.conflict_explanation is not None:
+            exp_dict: dict[str, Any] | None = self.conflict_explanation.to_dict()
+        else:
+            exp_dict = None
         return {
             "pr_number": self.pr_number,
             "controller": self.controller.to_dict(),
             "review": self.review.to_dict(),
             "summary": self.summary.to_dict(),
-            "conflict_explanation": (
-                self.conflict_explanation.to_dict()
-                if self.conflict_explanation is not None
-                else None
-            ),
+            "conflict_explanation": exp_dict,
             "conflict_patches": [p.to_dict() for p in self.conflict_patches],
             "audit_trail": [a.to_dict() for a in self.audit_trail],
         }
@@ -184,35 +143,6 @@ def build_github_swarm_policies() -> dict[str, Policy]:
         "pr_reviewer": build_pr_reviewer_policy(),
         "pr_summary": build_pr_summary_policy(),
     }
-
-
-def check_branch_name(branch_name: str) -> list[str]:
-    """Validate branch naming convention without deleting or modifying branches."""
-    if branch_name in EXEMPT_BRANCHES:
-        return []
-    if BRANCH_PATTERN.fullmatch(branch_name):
-        return []
-    return [
-        f"Branch '{branch_name}' does not match type/short-name "
-        f"({', '.join(BRANCH_TYPES)})."
-    ]
-
-
-def check_commit_message(message: str) -> list[str]:
-    """Validate Conventional Commit subject line (report only)."""
-    lines = message.strip().splitlines()
-    first_line = lines[0] if lines else ""
-    if first_line.startswith(MERGE_PREFIXES):
-        return []
-    if not COMMIT_PATTERN.fullmatch(first_line):
-        return [
-            f"Commit '{first_line}' does not match type(scope): subject."
-        ]
-    if len(first_line) > COMMIT_SUBJECT_LIMIT:
-        return [
-            f"Commit subject length {len(first_line)} exceeds {COMMIT_SUBJECT_LIMIT} chars."
-        ]
-    return []
 
 
 class GitHubSwarmGraph:
@@ -272,9 +202,8 @@ class GitHubSwarmGraph:
         )
         verdict = self._policies["controller"].evaluate(action)
         if verdict is not Verdict.ALLOW:
-            raise PermissionError(
-                f"Controller denied action {action.name!r} (verdict={verdict.value})."
-            )
+            msg = f"Controller denied action {action.name!r} (verdict={verdict.value})."
+            raise PermissionError(msg)
         branch_errors = tuple(check_branch_name(branch_name))
         commit_errors: list[str] = []
         for msg in commit_messages:
@@ -293,17 +222,18 @@ class GitHubSwarmGraph:
         *,
         commit_messages: Sequence[str] = (),
         conflicted_files: dict[str, str] | None = None,
-        post_summary: bool = True,
+        post_summary: bool = False,
     ) -> GitHubSwarmResult:
         """Execute the full policy-checked GitHub swarm workflow for a PR."""
         audit: list[SwarmAuditEntry] = []
 
         controller_report = self.run_controller(pr.head_branch, commit_messages)
-        audit.append(
-            self._audit_entry(
-                "controller", controller_report.action, controller_report.verdict
-            )
+        ctrl_entry = self._audit_entry(
+            "controller",
+            controller_report.action,
+            controller_report.verdict,
         )
+        audit.append(ctrl_entry)
 
         review_result = self._reviewer.review(pr)
         audit.append(self._audit_entry("pr_reviewer", review_result.action, review_result.verdict))
@@ -318,9 +248,8 @@ class GitHubSwarmGraph:
                 conflicted_files,
                 target_branch=pr.head_branch,
             )
-            audit.append(
-                self._audit_entry("git_helper", explanation.action, explanation.verdict)
-            )
+            exp_entry = self._audit_entry("git_helper", explanation.action, explanation.verdict)
+            audit.append(exp_entry)
             for file_path in sorted(conflicted_files.keys()):
                 draft = self._conflict_agent.propose_resolution(
                     file_path,
@@ -328,9 +257,8 @@ class GitHubSwarmGraph:
                     target_branch=pr.head_branch,
                 )
                 patches.append(draft)
-                audit.append(
-                    self._audit_entry("conflict_patch", draft.action, draft.verdict)
-                )
+                patch_entry = self._audit_entry("conflict_patch", draft.action, draft.verdict)
+                audit.append(patch_entry)
 
         return GitHubSwarmResult(
             pr_number=pr.pr_number,

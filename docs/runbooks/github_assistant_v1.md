@@ -11,9 +11,11 @@
 2. GitHub App registered on the `asurt-fsai` organization using `deploy/github-assistant/app-manifest.json`:
    - `metadata: read`
    - `contents: read`
-   - `pull_requests: write` (PR comments only)
-   - `issues: write` (issue/PR thread comments only)
+   - `pull_requests: read` (read PR metadata only)
+   - `issues: write` (PR comments use the issue comments endpoint, so this is the only write scope)
    - **Verify explicitly:** `contents` is NOT `write`, `administration` is NOT granted, `workflows` is NOT granted.
+   - Subscribe to the **`pull_request`** event only. Set the webhook URL to `https://<your-host>/webhook` and choose a long random **webhook secret** (the same value goes into `GITHUB_WEBHOOK_SECRET` below).
+   - The service listens on `127.0.0.1:8080` only. Put a tunnel or reverse proxy in front of it that exposes **only `/webhook`**.
 3. GitHub App private key (`.pem`) stored outside Git (never committed) and referenced via `GITHUB_APP_PEM_HOST_PATH` in `deploy/.env`.
 
 ---
@@ -24,6 +26,7 @@
 GITHUB_APP_ID=<app-id>
 GITHUB_APP_INSTALLATION_ID=<installation-id>
 GITHUB_APP_PEM_HOST_PATH=/secure/path/to/asurt-repo-assistant.pem
+GITHUB_WEBHOOK_SECRET=<the webhook secret you set on the GitHub App>
 GITHUB_REPO_OWNER=asurt-fsai
 GITHUB_REPO_NAME=Agentic-AI-27
 ```
@@ -40,11 +43,12 @@ docker compose \
 ```
 
 Verify health:
-1. Container health status: `docker compose ps github-assistant` -> `healthy`.
-2. Langfuse trace visibility: confirm traces appear at `http://localhost:3000`.
-3. Permission self-check (offline):
+1. Container health status: `docker compose ps github-assistant` -> `healthy` (it calls `/healthz`).
+2. Logs: `docker compose logs github-assistant` shows `repository assistant listening on port 8080`.
+3. Webhook delivery: in the GitHub App settings -> Advanced -> Recent Deliveries, the `ping` delivery shows a `200` response. If it fails, check the URL, the proxy, and that `GITHUB_WEBHOOK_SECRET` matches.
+4. Permission self-check (offline):
    ```bash
-   pytest tests/test_github_permissions.py tests/test_github_app_deploy.py
+   pytest tests/test_github_permissions.py tests/test_github_app_deploy.py tests/test_github_service.py
    ```
 
 ---
@@ -77,4 +81,23 @@ If the assistant posts noisy comments, hits unexpected errors, or fails verifica
    docker compose -f deploy/docker-compose.yml -f deploy/github-assistant/docker-compose.yml up -d --build github-assistant
    ```
 4. **Post-Incident Audit:**
-   - Inspect Langfuse traces and `app-postgres` checkpoint/audit records before re-enabling.
+   - Read `docker compose logs github-assistant` and the App's Recent Deliveries in GitHub before re-enabling. The service keeps no database state; the only thing it ever writes is one marked comment per pull request.
+
+---
+
+## 6. Trial (done-when for T098, T099 and T101)
+
+Run this once after the first start, with the CI team watching.
+
+1. Open **5 trial pull requests** from throwaway branches (different sizes: docs only, code, a rename, a branch name that breaks the rules, a PR that touches a `.env` file).
+2. On each, wait for the assistant's comment. It must appear within about a minute and start with the hidden marker line; push another commit and confirm the **same comment is updated**, not a second one.
+3. Confirm the `.env` PR got a warning and no diff text in its summary.
+4. Ask each PR's author whether the summary is correct. Record the answers (PR number, yes/no, one sentence) in the table below.
+5. Click **Redeliver** on one delivery in Recent Deliveries and confirm no duplicate comment appears.
+6. Run the kill switch from section 5 once, open a PR, and confirm nothing is posted. Start it again.
+
+| PR | Author | Summary correct? | Notes |
+|---|---|---|---|
+|   |   |   |   |
+
+Pass = 5 comments posted, judged correct by the authors, no second comment on any PR, kill switch works.
