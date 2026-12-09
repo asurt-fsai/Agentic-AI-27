@@ -114,3 +114,16 @@ Other checks:
 - **Not yet done:** run in Docker, and run against the real `asurt-fsai` repository.
 
 Pass = 5 comments posted, judged correct by the authors, no second comment on any PR, kill switch works. **Result: passed in the scratch repo.**
+
+## 7. Proof for T095 to T100 (9 December 2026)
+
+| Task | Done-when | Proof | Still open |
+|---|---|---|---|
+| T095 Git helper | Drafts a changelog from real commits | `docs/samples/changelog_draft_t095.md`: 8 real commits, checked against `git log`. Command: `python scripts/git_helper.py changelog --base BASE --head HEAD`. | None. |
+| T096 conflict agent | 3 trial conflicts get a draft; nothing is committed | `scripts/make_trial_conflicts.sh` builds 4 real conflicts; `python scripts/conflict_patch.py` gave 3 `draft_ready` drafts and 1 `needs_manual_resolution` (two branches set the same value to 10 and 20, so the author must choose). `git log` and `git status` were unchanged. Output: `docs/samples/conflict_patch_draft_t096.md`. Tests: `tests/test_conflict_patch_cli.py`. | None. |
+| T097 review bot | Comments on a real pull request | The review findings appear in the same comment as the summary, under "Review (comment-only)". On trial PR 2 it listed `branch_policy` (targets `main`) and `missing_tests`, and the comment was updated in place. Tests: `tests/test_review_in_comment.py`. | A person from the CI team should review the comment format. |
+| T098 summary agent | Posted on 5 trial PRs and judged correct by the authors | Section 6 above (5 PRs, all correct). | All 5 PRs were by one author, in a scratch repo. Repeat with other authors on the real repo. |
+| T099 swarm graph | A trial PR goes through the graph | The service runs `GitHubSwarmGraph` for every event; the trial PRs in section 6 went through it. Test: `tests/test_github_swarm_and_summary.py`. | None. |
+| T100 permission test | Test passes | `tests/test_github_permissions.py`: the review bot, Git helper, conflict agent and summary agent can only comment or draft; merge, push, commit and delete are denied. | None. |
+
+T101 (install by the CI team from this runbook) and T102 (one-week pilot) are not done: Docker has not been run, and the app is not yet installed on the real `asurt-fsai` repository.
