@@ -21,19 +21,18 @@ ALLOWED_APP_PERMISSIONS: dict[str, str] = {
     "issues": "write",
 }
 
-FORBIDDEN_WRITE_SCOPES: frozenset[str] = frozenset(
-    {
-        "contents",
-        "administration",
-        "actions",
-        "workflows",
-        "deployments",
-        "members",
-        "organization_administration",
-        "repository_hooks",
-        "secrets",
-    }
-)
+_FORBIDDEN_SCOPES = {
+    "contents",
+    "administration",
+    "actions",
+    "workflows",
+    "deployments",
+    "members",
+    "organization_administration",
+    "repository_hooks",
+    "secrets",
+}
+FORBIDDEN_WRITE_SCOPES: frozenset[str] = frozenset(_FORBIDDEN_SCOPES)
 
 
 class HttpTransport(Protocol):
@@ -90,22 +89,18 @@ def validate_app_permissions(permissions: Mapping[str, str]) -> None:
         clean_scope = scope.strip().lower()
         clean_level = level.strip().lower()
         if clean_scope in FORBIDDEN_WRITE_SCOPES and clean_level != "read":
-            raise PermissionError(
-                f"Forbidden elevated GitHub App scope: {clean_scope!r}={clean_level!r}."
-            )
+            msg = f"Forbidden elevated GitHub App scope: {clean_scope!r}={clean_level!r}."
+            raise PermissionError(msg)
         allowed_level = ALLOWED_APP_PERMISSIONS.get(clean_scope)
         if allowed_level is None:
-            raise PermissionError(
-                f"Unallowlisted GitHub App scope: {clean_scope!r}={clean_level!r}."
-            )
+            msg = f"Unallowlisted GitHub App scope: {clean_scope!r}={clean_level!r}."
+            raise PermissionError(msg)
         if allowed_level == "read" and clean_level != "read":
-            raise PermissionError(
-                f"Scope {clean_scope!r} must be 'read', got {clean_level!r}."
-            )
+            msg = f"Scope {clean_scope!r} must be 'read', got {clean_level!r}."
+            raise PermissionError(msg)
         if clean_level not in ("read", "write"):
-            raise PermissionError(
-                f"Invalid permission level {clean_level!r} for scope {clean_scope!r}."
-            )
+            msg = f"Invalid permission level {clean_level!r} for scope {clean_scope!r}."
+            raise PermissionError(msg)
 
 
 def _parse_iso_utc(value: str) -> datetime:
@@ -142,16 +137,13 @@ class GitHubAppTokenManager:
     def get_token(self) -> ShortLivedToken:
         """Return a valid short-lived installation token, refreshing if near expiry."""
         now = self._clock()
-        if self._cached is not None and not self._cached.is_expired(
-            now=now, skew_seconds=self._skew_seconds
-        ):
+        skew = self._skew_seconds
+        if self._cached is not None and not self._cached.is_expired(now=now, skew_seconds=skew):
             return self._cached
 
         app_jwt = self._jwt_signer(self._app_id, now)
-        url = (
-            f"{self._api_base_url}/app/installations/"
-            f"{self._installation_id}/access_tokens"
-        )
+        inst_id = self._installation_id
+        url = f"{self._api_base_url}/app/installations/{inst_id}/access_tokens"
         headers = {
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {app_jwt}",
@@ -204,10 +196,8 @@ class GitHubAppCommentClient:
         """Post a comment on a pull request via the GitHub Issues Comments API."""
         token = self._token_manager.get_token()
         validate_app_permissions(token.permissions)
-        url = (
-            f"{self._api_base_url}/repos/{self._owner}/{self._repo}"
-            f"/issues/{pr_number}/comments"
-        )
+        repo_slug = f"{self._owner}/{self._repo}"
+        url = f"{self._api_base_url}/repos/{repo_slug}/issues/{pr_number}/comments"
         headers = {
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token.token}",

@@ -118,17 +118,16 @@ class TestPRSummaryAndSwarm(unittest.TestCase):
                 ChangedFile("tests/test_github_swarm_and_summary.py", 60, 0),
             ),
         )
-        conflicted = {
-            "src/sample.py": (
-                "<<<<<<< HEAD\n"
-                "import json\n"
-                "import os\n"
-                "=======\n"
-                "import json\n"
-                "import sys\n"
-                ">>>>>>> feature/github-swarm\n"
-            )
-        }
+        sample_lines = [
+            "<<<<<<< HEAD",
+            "import json",
+            "import os",
+            "=======",
+            "import json",
+            "import sys",
+            ">>>>>>> feature/github-swarm",
+        ]
+        conflicted = {"src/sample.py": "\n".join(sample_lines) + "\n"}
         result = swarm.run_pr_workflow(
             pr,
             commit_messages=["feat(github): wire swarm graph"],

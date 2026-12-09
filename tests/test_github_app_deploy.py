@@ -31,9 +31,7 @@ class _FakeHttpTransport:
         headers: dict[str, str],
         payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        self.calls.append(
-            {"method": method, "url": url, "headers": headers, "payload": payload}
-        )
+        self.calls.append({"method": method, "url": url, "headers": headers, "payload": payload})
         return self.responses.pop(0)
 
 
@@ -56,20 +54,19 @@ class TestGitHubAppDeploy(unittest.TestCase):
         now = datetime(2026, 12, 9, 5, 0, 0, tzinfo=timezone.utc)
         current_time = [now]
 
-        transport = _FakeHttpTransport(
-            [
-                {
-                    "token": "ghs_first_token",
-                    "expires_at": (now + timedelta(minutes=30)).isoformat(),
-                    "permissions": dict(ALLOWED_APP_PERMISSIONS),
-                },
-                {
-                    "token": "ghs_refreshed_token",
-                    "expires_at": (now + timedelta(minutes=90)).isoformat(),
-                    "permissions": dict(ALLOWED_APP_PERMISSIONS),
-                },
-            ]
-        )
+        responses = [
+            {
+                "token": "ghs_first_token",
+                "expires_at": (now + timedelta(minutes=30)).isoformat(),
+                "permissions": dict(ALLOWED_APP_PERMISSIONS),
+            },
+            {
+                "token": "ghs_refreshed_token",
+                "expires_at": (now + timedelta(minutes=90)).isoformat(),
+                "permissions": dict(ALLOWED_APP_PERMISSIONS),
+            },
+        ]
+        transport = _FakeHttpTransport(responses)
         manager = GitHubAppTokenManager(
             app_id="12345",
             installation_id="999",
@@ -94,15 +91,14 @@ class TestGitHubAppDeploy(unittest.TestCase):
 
     def test_token_manager_rejects_elevated_token_response(self) -> None:
         now = datetime(2026, 12, 9, 5, 0, 0, tzinfo=timezone.utc)
-        transport = _FakeHttpTransport(
-            [
-                {
-                    "token": "ghs_overprivileged",
-                    "expires_at": (now + timedelta(minutes=30)).isoformat(),
-                    "permissions": {"contents": "write", "metadata": "read"},
-                }
-            ]
-        )
+        responses = [
+            {
+                "token": "ghs_overprivileged",
+                "expires_at": (now + timedelta(minutes=30)).isoformat(),
+                "permissions": {"contents": "write", "metadata": "read"},
+            },
+        ]
+        transport = _FakeHttpTransport(responses)
         manager = GitHubAppTokenManager(
             app_id="12345",
             installation_id="999",
@@ -115,16 +111,15 @@ class TestGitHubAppDeploy(unittest.TestCase):
 
     def test_comment_client_posts_comment_only_with_bearer_token(self) -> None:
         now = datetime(2026, 12, 9, 5, 0, 0, tzinfo=timezone.utc)
-        transport = _FakeHttpTransport(
-            [
-                {
-                    "token": "ghs_short_lived",
-                    "expires_at": (now + timedelta(minutes=30)).isoformat(),
-                    "permissions": dict(ALLOWED_APP_PERMISSIONS),
-                },
-                {"id": 101, "body": "Summary posted"},
-            ]
-        )
+        responses = [
+            {
+                "token": "ghs_short_lived",
+                "expires_at": (now + timedelta(minutes=30)).isoformat(),
+                "permissions": dict(ALLOWED_APP_PERMISSIONS),
+            },
+            {"id": 101, "body": "Summary posted"},
+        ]
+        transport = _FakeHttpTransport(responses)
         manager = GitHubAppTokenManager(
             app_id="12345",
             installation_id="999",

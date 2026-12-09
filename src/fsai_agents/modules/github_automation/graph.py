@@ -80,9 +80,7 @@ COMMIT_TYPES: tuple[str, ...] = (
     "perf",
     "build",
 )
-COMMIT_PATTERN = re.compile(
-    r"(" + "|".join(COMMIT_TYPES) + r")(\([a-zA-Z0-9_./-]+\))?!?: \S.*"
-)
+COMMIT_PATTERN = re.compile(r"(" + "|".join(COMMIT_TYPES) + r")(\([a-zA-Z0-9_./-]+\))?!?: \S.*")
 MERGE_PREFIXES: tuple[str, ...] = (
     "Merge pull request",
     "Merge branch",
@@ -151,16 +149,16 @@ class GitHubSwarmResult:
     audit_trail: tuple[SwarmAuditEntry, ...]
 
     def to_dict(self) -> dict[str, Any]:
+        if self.conflict_explanation is not None:
+            exp_dict: dict[str, Any] | None = self.conflict_explanation.to_dict()
+        else:
+            exp_dict = None
         return {
             "pr_number": self.pr_number,
             "controller": self.controller.to_dict(),
             "review": self.review.to_dict(),
             "summary": self.summary.to_dict(),
-            "conflict_explanation": (
-                self.conflict_explanation.to_dict()
-                if self.conflict_explanation is not None
-                else None
-            ),
+            "conflict_explanation": exp_dict,
             "conflict_patches": [p.to_dict() for p in self.conflict_patches],
             "audit_trail": [a.to_dict() for a in self.audit_trail],
         }
@@ -192,10 +190,8 @@ def check_branch_name(branch_name: str) -> list[str]:
         return []
     if BRANCH_PATTERN.fullmatch(branch_name):
         return []
-    return [
-        f"Branch '{branch_name}' does not match type/short-name "
-        f"({', '.join(BRANCH_TYPES)})."
-    ]
+    allowed = ", ".join(BRANCH_TYPES)
+    return [f"Branch '{branch_name}' does not match type/short-name ({allowed})."]
 
 
 def check_commit_message(message: str) -> list[str]:
@@ -205,13 +201,10 @@ def check_commit_message(message: str) -> list[str]:
     if first_line.startswith(MERGE_PREFIXES):
         return []
     if not COMMIT_PATTERN.fullmatch(first_line):
-        return [
-            f"Commit '{first_line}' does not match type(scope): subject."
-        ]
+        return [f"Commit '{first_line}' does not match type(scope): subject."]
     if len(first_line) > COMMIT_SUBJECT_LIMIT:
-        return [
-            f"Commit subject length {len(first_line)} exceeds {COMMIT_SUBJECT_LIMIT} chars."
-        ]
+        limit = COMMIT_SUBJECT_LIMIT
+        return [f"Commit subject length {len(first_line)} exceeds {limit} chars."]
     return []
 
 
@@ -272,9 +265,8 @@ class GitHubSwarmGraph:
         )
         verdict = self._policies["controller"].evaluate(action)
         if verdict is not Verdict.ALLOW:
-            raise PermissionError(
-                f"Controller denied action {action.name!r} (verdict={verdict.value})."
-            )
+            msg = f"Controller denied action {action.name!r} (verdict={verdict.value})."
+            raise PermissionError(msg)
         branch_errors = tuple(check_branch_name(branch_name))
         commit_errors: list[str] = []
         for msg in commit_messages:
@@ -299,11 +291,12 @@ class GitHubSwarmGraph:
         audit: list[SwarmAuditEntry] = []
 
         controller_report = self.run_controller(pr.head_branch, commit_messages)
-        audit.append(
-            self._audit_entry(
-                "controller", controller_report.action, controller_report.verdict
-            )
+        ctrl_entry = self._audit_entry(
+            "controller",
+            controller_report.action,
+            controller_report.verdict,
         )
+        audit.append(ctrl_entry)
 
         review_result = self._reviewer.review(pr)
         audit.append(self._audit_entry("pr_reviewer", review_result.action, review_result.verdict))
@@ -318,9 +311,8 @@ class GitHubSwarmGraph:
                 conflicted_files,
                 target_branch=pr.head_branch,
             )
-            audit.append(
-                self._audit_entry("git_helper", explanation.action, explanation.verdict)
-            )
+            exp_entry = self._audit_entry("git_helper", explanation.action, explanation.verdict)
+            audit.append(exp_entry)
             for file_path in sorted(conflicted_files.keys()):
                 draft = self._conflict_agent.propose_resolution(
                     file_path,
@@ -328,9 +320,8 @@ class GitHubSwarmGraph:
                     target_branch=pr.head_branch,
                 )
                 patches.append(draft)
-                audit.append(
-                    self._audit_entry("conflict_patch", draft.action, draft.verdict)
-                )
+                patch_entry = self._audit_entry("conflict_patch", draft.action, draft.verdict)
+                audit.append(patch_entry)
 
         return GitHubSwarmResult(
             pr_number=pr.pr_number,
