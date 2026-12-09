@@ -1,0 +1,15 @@
+{
+  "name": "asurt-fsai-repo-assistant-v1",
+  "description": "ASURT FS-AI 2027 read-and-comment-only repository assistant (T101). Zero merge, push, commit, or delete rights.",
+  "public": false,
+  "default_permissions": {
+    "metadata": "read",
+    "contents": "read",
+    "pull_requests": "write",
+    "issues": "write"
+  },
+  "default_events": [
+    "pull_request",
+    "issue_comment"
+  ]
+}
