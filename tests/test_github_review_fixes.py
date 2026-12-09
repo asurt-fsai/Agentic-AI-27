@@ -153,21 +153,44 @@ def test_extra_git_writes_are_denied_for_every_agent() -> None:
 # --- Fix 4: least privilege for the GitHub App -------------------------------
 
 
-def test_app_does_not_need_pull_request_write() -> None:
-    assert ALLOWED_APP_PERMISSIONS["pull_requests"] == "read"
-    assert ALLOWED_APP_PERMISSIONS["issues"] == "write"
+def test_app_has_exactly_the_permissions_github_requires_for_pr_comments() -> None:
+    # GitHub's "create a comment" endpoint needs issues=write AND pull_requests=write
+    # when the target is a pull request (checked against the live API in the trial).
+    assert ALLOWED_APP_PERMISSIONS == {
+        "metadata": "read",
+        "contents": "read",
+        "pull_requests": "write",
+        "issues": "write",
+    }
     manifest = json.loads((REPO_ROOT / "deploy/github-assistant/app-manifest.json").read_text())
-    assert manifest["default_permissions"]["pull_requests"] == "read"
+    assert manifest["default_permissions"] == ALLOWED_APP_PERMISSIONS
 
 
-def test_token_with_pull_request_write_is_rejected() -> None:
-    bad = dict(ALLOWED_APP_PERMISSIONS)
-    bad["pull_requests"] = "write"
-    try:
-        validate_app_permissions(bad)
-    except PermissionError:
-        return
-    raise AssertionError("a token with pull_requests=write must be rejected")
+def test_token_with_code_write_or_admin_rights_is_rejected() -> None:
+    for scope in ("contents", "administration", "workflows", "actions", "secrets"):
+        bad = dict(ALLOWED_APP_PERMISSIONS)
+        bad[scope] = "write"
+        try:
+            validate_app_permissions(bad)
+        except PermissionError:
+            continue
+        raise AssertionError(f"a token with {scope}=write must be rejected")
+
+
+def test_pull_requests_write_is_only_ever_used_to_comment() -> None:
+    # pull_requests=write could merge or approve, so the code must not even have a way to.
+    from fsai_agents.integrations.github_app import GitHubAppCommentClient, GitHubAppReadClient
+
+    banned = ("merge", "approve", "review", "push", "delete", "close", "create_pr", "create_commit")
+    for client in (GitHubAppCommentClient, GitHubAppReadClient):
+        public = [name for name in dir(client) if not name.startswith("_")]
+        for name in public:
+            for word in banned:
+                assert word not in name, f"{client.__name__}.{name} looks like a {word} action"
+    assert {n for n in dir(GitHubAppCommentClient) if not n.startswith("_")} == {
+        "post_pr_comment",
+        "upsert_pr_comment",
+    }
 
 
 # --- New: the swarm through the real Orchestrator ---------------------------

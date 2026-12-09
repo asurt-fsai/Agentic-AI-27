@@ -11,8 +11,8 @@
 2. GitHub App registered on the `asurt-fsai` organization using `deploy/github-assistant/app-manifest.json`:
    - `metadata: read`
    - `contents: read`
-   - `pull_requests: read` (read PR metadata only)
-   - `issues: write` (PR comments use the issue comments endpoint, so this is the only write scope)
+   - `pull_requests: write` (GitHub requires this, together with `issues: write`, to post a comment on a pull request; confirmed on the live API in the trial. It could also merge or approve, so the code has no such function and a test keeps it that way)
+   - `issues: write` (the same comment endpoint)
    - **Verify explicitly:** `contents` is NOT `write`, `administration` is NOT granted, `workflows` is NOT granted.
    - Subscribe to the **`pull_request`** event only. Set the webhook URL to `https://<your-host>/webhook` and choose a long random **webhook secret** (the same value goes into `GITHUB_WEBHOOK_SECRET` below).
    - The service listens on `127.0.0.1:8080` only. Put a tunnel or reverse proxy in front of it that exposes **only `/webhook`**.
