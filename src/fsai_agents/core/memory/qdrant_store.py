@@ -147,9 +147,8 @@ def _chunk_searchable_text(chunk: DocumentChunk) -> str:
 
 def _chunk_to_payload(chunk: DocumentChunk) -> dict[str, Any]:
     meta = chunk.metadata
-    updated_at = str(
-        meta.extra.get("updated_at") or datetime.now(timezone.utc).isoformat(timespec="seconds")
-    )
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    updated_at = str(meta.extra.get("updated_at") or now_iso)
     return {
         "chunk_id": chunk.chunk_id,
         "text": chunk.text,
@@ -241,22 +240,15 @@ class QdrantChunkStore:
         path: str,
         payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        url = f"{self.base_url}/{path.lstrip('/')}"
+        clean_path = path.lstrip("/")
+        url = f"{self.base_url}/{clean_path}"
         return self._transport(method, url, payload)
 
     def ensure_collection(self) -> dict[str, Any]:
         """Create the cosine vector collection and required keyword payload indexes."""
         collection_path = f"collections/{self.collection_name}"
-        collection_resp = self._request(
-            "PUT",
-            collection_path,
-            {
-                "vectors": {
-                    "size": self.vector_size,
-                    "distance": "Cosine",
-                }
-            },
-        )
+        vectors_cfg = {"vectors": {"size": self.vector_size, "distance": "Cosine"}}
+        collection_resp = self._request("PUT", collection_path, vectors_cfg)
         indexed_fields: list[str] = []
         for field_name in QDRANT_PAYLOAD_INDEX_FIELDS:
             self._request(
@@ -284,9 +276,8 @@ class QdrantChunkStore:
         """Upsert non-excluded chunks into Qdrant using deterministic UUIDv5 point IDs."""
         for chunk in chunks:
             if chunk.metadata.sensitivity == SensitivityTag.EXCLUDED.value:
-                raise PermissionError(
-                    f"Chunk {chunk.chunk_id!r} is tagged 'excluded' and cannot be indexed."
-                )
+                msg = f"Chunk {chunk.chunk_id!r} is tagged 'excluded' and cannot be indexed."
+                raise PermissionError(msg)
         if not chunks:
             return 0
 
@@ -295,24 +286,20 @@ class QdrantChunkStore:
                 raise ValueError("vectors length must match chunks length")
             point_vectors = vectors
         else:
-            point_vectors = self.embedder.embed_documents(
-                [_chunk_searchable_text(chunk) for chunk in chunks]
-            )
+            texts = [_chunk_searchable_text(chunk) for chunk in chunks]
+            point_vectors = self.embedder.embed_documents(texts)
 
         points: list[dict[str, Any]] = []
         for chunk, vec in zip(chunks, point_vectors, strict=True):
             if len(vec) != self.vector_size:
-                raise ValueError(
-                    f"Vector dimension {len(vec)} does not match collection "
-                    f"vector_size {self.vector_size}"
-                )
-            points.append(
-                {
-                    "id": chunk_point_id(chunk.chunk_id),
-                    "vector": vec,
-                    "payload": _chunk_to_payload(chunk),
-                }
-            )
+                prefix = f"Vector dimension {len(vec)} does not match collection"
+                raise ValueError(f"{prefix} vector_size {self.vector_size}")
+            point = {
+                "id": chunk_point_id(chunk.chunk_id),
+                "vector": vec,
+                "payload": _chunk_to_payload(chunk),
+            }
+            points.append(point)
 
         self._request(
             "PUT",
@@ -415,14 +402,13 @@ class QdrantChunkStore:
         score_threshold: float | None = None,
     ) -> list[tuple[DocumentChunk, float]]:
         """Run dense vector search with server-side pre-retrieval ACL & metadata filters."""
-        query_vector = (
-            self.embedder.embed_query(query) if isinstance(query, str) else list(query)
-        )
+        if isinstance(query, str):
+            query_vector = self.embedder.embed_query(query)
+        else:
+            query_vector = list(query)
         if len(query_vector) != self.vector_size:
-            raise ValueError(
-                f"Query vector dimension {len(query_vector)} does not match collection "
-                f"vector_size {self.vector_size}"
-            )
+            prefix = f"Query vector dimension {len(query_vector)} does not match collection"
+            raise ValueError(f"{prefix} vector_size {self.vector_size}")
         qdrant_filter = build_qdrant_acl_filter(
             requester_acl,
             namespace=namespace,

@@ -250,15 +250,13 @@ class AccessGuard:
         filtered_ns: str | Sequence[str] | None = namespace
         if isinstance(namespace, str):
             if not self.is_namespace_permitted(namespace, safe_role):
-                raise PermissionError(
-                    f"Role {safe_role!r} is not permitted to query namespace {namespace!r}."
-                )
+                msg = f"Role {safe_role!r} is not permitted to query namespace {namespace!r}."
+                raise PermissionError(msg)
         elif namespace is not None:
             permitted = self.filter_permitted_namespaces(namespace, safe_role)
             if not permitted:
-                raise PermissionError(
-                    f"Role {safe_role!r} is not permitted to query requested namespaces."
-                )
+                msg = f"Role {safe_role!r} is not permitted to query requested namespaces."
+                raise PermissionError(msg)
             filtered_ns = permitted
 
         return build_qdrant_acl_filter(
@@ -294,9 +292,8 @@ class IntentRouter:
         clause_matches = _CLAUSE_ID_RE.findall(query)
         if clause_matches:
             scores["ns_rules_ops"] = scores.get("ns_rules_ops", 0.0) + (3.0 * len(clause_matches))
-            signals.setdefault("ns_rules_ops", []).extend(
-                f"clause:{match.upper()}" for match in clause_matches
-            )
+            clause_tags = [f"clause:{match.upper()}" for match in clause_matches]
+            signals.setdefault("ns_rules_ops", []).extend(clause_tags)
 
         for namespace, entries in _NAMESPACE_SIGNALS.items():
             for keyword, weight in entries:
@@ -320,9 +317,9 @@ class IntentRouter:
         allowed = self.access_guard.allowed_acls(safe_role)
 
         scores, raw_signals = self._score_deterministic(query)
-        matched_signals: dict[str, tuple[str, ...]] = {
-            ns: tuple(dict.fromkeys(sig_list)) for ns, sig_list in raw_signals.items()
-        }
+        matched_signals: dict[str, tuple[str, ...]] = {}
+        for ns, sig_list in raw_signals.items():
+            matched_signals[ns] = tuple(dict.fromkeys(sig_list))
 
         ranked = sorted(scores.items(), key=lambda item: (-item[1], FSAI_NAMESPACES.index(item[0])))
         total_score = sum(score for _, score in ranked)
@@ -335,11 +332,10 @@ class IntentRouter:
             confidence = 0.2
 
         if self.classifier is not None and confidence < self.classifier_threshold:
-            hook_ranked = [
-                (ns, float(sc))
-                for ns, sc in self.classifier.classify(query, FSAI_NAMESPACES)
-                if ns in FSAI_NAMESPACES and sc > 0.0
-            ]
+            hook_ranked: list[tuple[str, float]] = []
+            for ns, sc in self.classifier.classify(query, FSAI_NAMESPACES):
+                if ns in FSAI_NAMESPACES and sc > 0.0:
+                    hook_ranked.append((ns, float(sc)))
             if hook_ranked:
                 hook_ranked.sort(key=lambda item: (-item[1], FSAI_NAMESPACES.index(item[0])))
                 ranked = hook_ranked
@@ -353,11 +349,11 @@ class IntentRouter:
             cross_module = False
         else:
             # Include secondary namespaces whose score is meaningful relative to top_score
-            selected = [
-                ns
-                for ns, sc in ranked
-                if sc >= 1.2 and (sc >= 0.35 * top_score or sc / max(total_score, 1e-6) >= 0.2)
-            ]
+            selected: list[str] = []
+            denom = max(total_score, 1e-6)
+            for ns, sc in ranked:
+                if sc >= 1.2 and (sc >= 0.35 * top_score or sc / denom >= 0.2):
+                    selected.append(ns)
             if not selected:
                 selected = [ranked[0][0]]
             candidates = tuple(selected)
@@ -365,21 +361,23 @@ class IntentRouter:
 
         permitted_candidates = self.access_guard.filter_permitted_namespaces(candidates, safe_role)
         if not permitted_candidates:
+            default_pair = (self.default_namespace,)
             permitted_candidates = self.access_guard.filter_permitted_namespaces(
-                (self.default_namespace,), safe_role
+                default_pair,
+                safe_role,
             )
             if not permitted_candidates:
-                raise PermissionError(
-                    f"Role {safe_role!r} has no permitted namespaces for this query."
-                )
+                msg = f"Role {safe_role!r} has no permitted namespaces for this query."
+                raise PermissionError(msg)
             cross_module = False
 
         primary_namespace = permitted_candidates[0]
-        filter_namespace: str | Sequence[str] | None = (
-            permitted_candidates if cross_module else primary_namespace
-        )
         if not ranked:
-            filter_namespace = None
+            filter_namespace: str | Sequence[str] | None = None
+        elif cross_module:
+            filter_namespace = permitted_candidates
+        else:
+            filter_namespace = primary_namespace
 
         qdrant_filter = self.access_guard.build_filter(
             safe_role,
@@ -421,11 +419,10 @@ class IntentRouter:
             sensitivity=sensitivity,
             source_id=source_id,
         )
-        retrieval_namespace: str | None = (
-            None
-            if decision.cross_module or decision.confidence < 0.45
-            else decision.primary_namespace
-        )
+        if decision.cross_module or decision.confidence < 0.45:
+            retrieval_namespace: str | None = None
+        else:
+            retrieval_namespace = decision.primary_namespace
         result = retriever.retrieve(
             query,
             requester_acl=decision.requester_acl,

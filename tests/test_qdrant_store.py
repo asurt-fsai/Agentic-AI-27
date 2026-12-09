@@ -80,9 +80,8 @@ class FakeQdrantServer:
 
         if len(parts) == 3 and parts[2] == "index" and method == "PUT":
             assert payload is not None
-            self.payload_indexes.setdefault(collection, {})[payload["field_name"]] = payload[
-                "field_schema"
-            ]
+            col_indexes = self.payload_indexes.setdefault(collection, {})
+            col_indexes[payload["field_name"]] = payload["field_schema"]
             return {"status": "ok", "result": {"status": "acknowledged"}}
 
         if len(parts) == 3 and parts[2] == "points" and method == "PUT":
@@ -96,12 +95,12 @@ class FakeQdrantServer:
             assert payload is not None
             qdrant_filter = payload.get("filter")
             limit = int(payload.get("limit", 100))
-            matched = [
-                {"id": pt["id"], "payload": pt["payload"]}
-                for pt in self.points.get(collection, {}).values()
-                if _matches_filter(pt["payload"], qdrant_filter)
-            ]
-            return {"status": "ok", "result": {"points": matched[:limit], "next_page_offset": None}}
+            matched: list[dict[str, Any]] = []
+            for pt in self.points.get(collection, {}).values():
+                if _matches_filter(pt["payload"], qdrant_filter):
+                    matched.append({"id": pt["id"], "payload": pt["payload"]})
+            result = {"points": matched[:limit], "next_page_offset": None}
+            return {"status": "ok", "result": result}
 
         if len(parts) == 4 and parts[2] == "points" and parts[3] == "search" and method == "POST":
             assert payload is not None
@@ -218,28 +217,27 @@ class TestQdrantChunkStore(unittest.TestCase):
             transport=server,
         )
         store.ensure_collection()
-        store.upsert(
-            [
-                _make_chunk(
-                    "c_public",
-                    "FS-AI EBS brake test specification and calibration baseline.",
-                    acl=AccessLevel.PUBLIC.value,
-                    namespace="ns_rules_ops",
-                ),
-                _make_chunk(
-                    "c_team",
-                    "Internal ADS-DV EBS calibration CAN heartbeat specification.",
-                    acl=AccessLevel.TEAM_INTERNAL.value,
-                    namespace="ns_psi",
-                ),
-                _make_chunk(
-                    "c_maint",
-                    "Maintainer-only EBS calibration signing key rotation procedure.",
-                    acl=AccessLevel.MAINTAINER_ONLY.value,
-                    namespace="ns_agentic_ai",
-                ),
-            ]
-        )
+        chunks = [
+            _make_chunk(
+                "c_public",
+                "FS-AI EBS brake test specification and calibration baseline.",
+                acl=AccessLevel.PUBLIC.value,
+                namespace="ns_rules_ops",
+            ),
+            _make_chunk(
+                "c_team",
+                "Internal ADS-DV EBS calibration CAN heartbeat specification.",
+                acl=AccessLevel.TEAM_INTERNAL.value,
+                namespace="ns_psi",
+            ),
+            _make_chunk(
+                "c_maint",
+                "Maintainer-only EBS calibration signing key rotation procedure.",
+                acl=AccessLevel.MAINTAINER_ONLY.value,
+                namespace="ns_agentic_ai",
+            ),
+        ]
+        store.upsert(chunks)
 
         # Public role sees ONLY public chunks before retrieval & citations
         pub_hits = store.search_dense("EBS calibration", requester_acl=AccessLevel.PUBLIC.value)
@@ -251,13 +249,15 @@ class TestQdrantChunkStore(unittest.TestCase):
 
         # Team-internal sees public + team-internal, NEVER maintainer-only
         team_hits = store.search_dense(
-            "EBS calibration", requester_acl=AccessLevel.TEAM_INTERNAL.value
+            "EBS calibration",
+            requester_acl=AccessLevel.TEAM_INTERNAL.value,
         )
         self.assertEqual({c.chunk_id for c, _ in team_hits}, {"c_public", "c_team"})
 
         # Maintainer-only sees all non-excluded chunks
         maint_hits = store.search_dense(
-            "EBS calibration", requester_acl=AccessLevel.MAINTAINER_ONLY.value
+            "EBS calibration",
+            requester_acl=AccessLevel.MAINTAINER_ONLY.value,
         )
         self.assertEqual({c.chunk_id for c, _ in maint_hits}, {"c_public", "c_team", "c_maint"})
 
@@ -274,28 +274,27 @@ class TestQdrantChunkStore(unittest.TestCase):
             transport=server,
         )
         store.ensure_collection()
-        store.upsert(
-            [
-                _make_chunk(
-                    "c_2025",
-                    "FS-AI rules 2025 skidpad specification.",
-                    namespace="ns_rules_ops",
-                    edition="FS2025-v1",
-                ),
-                _make_chunk(
-                    "c_2026",
-                    "FS-AI rules 2026 skidpad specification.",
-                    namespace="ns_rules_ops",
-                    edition="FS2026-v1",
-                ),
-                _make_chunk(
-                    "c_plan",
-                    "Skidpad path planning Delaunay centerline.",
-                    namespace="ns_planning",
-                    edition="FS2026-v1",
-                ),
-            ]
-        )
+        ns_chunks = [
+            _make_chunk(
+                "c_2025",
+                "FS-AI rules 2025 skidpad specification.",
+                namespace="ns_rules_ops",
+                edition="FS2025-v1",
+            ),
+            _make_chunk(
+                "c_2026",
+                "FS-AI rules 2026 skidpad specification.",
+                namespace="ns_rules_ops",
+                edition="FS2026-v1",
+            ),
+            _make_chunk(
+                "c_plan",
+                "Skidpad path planning Delaunay centerline.",
+                namespace="ns_planning",
+                edition="FS2026-v1",
+            ),
+        ]
+        store.upsert(ns_chunks)
 
         scrolled = store.query_for_role(
             requester_acl=AccessLevel.PUBLIC.value,

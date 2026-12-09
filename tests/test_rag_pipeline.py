@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -19,7 +20,56 @@ from fsai_agents.modules.rag_chatbot import (  # noqa: E402
     RagPipeline,
     resolve_egress_route,
 )
-from tests.test_qdrant_store import FakeQdrantServer  # noqa: E402
+
+
+def _matches_qdrant_filter(payload: dict[str, Any], qdrant_filter: dict[str, Any] | None) -> bool:
+    if not qdrant_filter:
+        return True
+    for cond in qdrant_filter.get("must", []):
+        val = payload.get(cond["key"])
+        match = cond["match"]
+        if "value" in match and val != match["value"]:
+            return False
+        if "any" in match and val not in match["any"]:
+            return False
+    for cond in qdrant_filter.get("must_not", []):
+        val = payload.get(cond["key"])
+        match = cond["match"]
+        if "value" in match and val == match["value"]:
+            return False
+    return True
+
+
+class _FakeQdrantServer:
+    def __init__(self) -> None:
+        self.points: dict[str, dict[str, Any]] = {}
+
+    def __call__(
+        self,
+        method: str,
+        url: str,
+        payload: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        parts = urlparse(url).path.strip("/").split("/")
+        if len(parts) == 2 and method == "PUT":
+            return {"status": "ok", "result": True}
+        if len(parts) == 3 and parts[2] == "index" and method == "PUT":
+            return {"status": "ok", "result": {"status": "acknowledged"}}
+        if len(parts) == 3 and parts[2] == "points" and method == "PUT":
+            assert payload is not None
+            for pt in payload["points"]:
+                self.points[pt["id"]] = pt
+            return {"status": "ok", "result": {"status": "completed"}}
+        if len(parts) == 4 and parts[2] == "points" and parts[3] == "scroll" and method == "POST":
+            assert payload is not None
+            flt = payload.get("filter")
+            matched: list[dict[str, Any]] = []
+            for pt in self.points.values():
+                if _matches_qdrant_filter(pt["payload"], flt):
+                    matched.append({"id": pt["id"], "payload": pt["payload"]})
+            result = {"points": matched, "next_page_offset": None}
+            return {"status": "ok", "result": result}
+        raise AssertionError(f"Unhandled request: {method} {url}")
 
 
 def _chunk(
@@ -64,16 +114,13 @@ class TestRagCompletePipeline(unittest.TestCase):
     def test_single_module_grounded_answer_and_fs2026_banner(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = JsonlChunkStore(Path(tmp) / "index.jsonl")
-            store.upsert(
-                [
-                    _chunk(
-                        "c_in222",
-                        "IN2.2.2 Static Inspection A: sweep steering ending straight, "
-                        "ramp drivetrain to 200 rpm in 10 s, stop <= 5 s, set AS Finished.",
-                        clause_id="IN2.2.2",
-                    ),
-                ]
-            )
+            rule_parts = [
+                "IN2.2.2 Static Inspection A: sweep steering ending straight,",
+                "ramp drivetrain to 200 rpm in 10 s, stop <= 5 s, set AS Finished.",
+            ]
+            rule_text = " ".join(rule_parts)
+            chunks = [_chunk("c_in222", rule_text, clause_id="IN2.2.2")]
+            store.upsert(chunks)
             pipeline = RagPipeline(store)
             resp = pipeline.invoke(
                 "What does IN2.2.2 require for Static Inspection A?",
@@ -90,28 +137,27 @@ class TestRagCompletePipeline(unittest.TestCase):
     def test_cross_module_synthesis_and_read_only_live_tool(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = JsonlChunkStore(Path(tmp) / "index.jsonl")
-            store.upsert(
-                [
-                    _chunk(
-                        "c_perc",
-                        "Velodyne VLP-32C LiDAR perception publishes cone clusters.",
-                        namespace="ns_perception",
-                        edition="main",
-                    ),
-                    _chunk(
-                        "c_loc",
-                        "FastSLAM localization fuses LiDAR cones and odometry.",
-                        namespace="ns_localization",
-                        edition="main",
-                    ),
-                    _chunk(
-                        "c_ctrl",
-                        "MPC steering controller tracks planned centerline.",
-                        namespace="ns_control",
-                        edition="main",
-                    ),
-                ]
-            )
+            chunks = [
+                _chunk(
+                    "c_perc",
+                    "Velodyne VLP-32C LiDAR perception publishes cone clusters.",
+                    namespace="ns_perception",
+                    edition="main",
+                ),
+                _chunk(
+                    "c_loc",
+                    "FastSLAM localization fuses LiDAR cones and odometry.",
+                    namespace="ns_localization",
+                    edition="main",
+                ),
+                _chunk(
+                    "c_ctrl",
+                    "MPC steering controller tracks planned centerline.",
+                    namespace="ns_control",
+                    edition="main",
+                ),
+            ]
+            store.upsert(chunks)
             tools = ToolRegistry(allowed=["get_ci_status"])
             tools.register("get_ci_status", lambda: {"status": "green"})
 
@@ -130,18 +176,17 @@ class TestRagCompletePipeline(unittest.TestCase):
     def test_local_only_egress_guard_never_routes_to_cloud_api(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = JsonlChunkStore(Path(tmp) / "index.jsonl")
-            store.upsert(
-                [
-                    _chunk(
-                        "c_local",
-                        "Internal ADS-DV VCU CAN-bus 50 ms handshake tuning table.",
-                        acl=AccessLevel.TEAM_INTERNAL.value,
-                        sensitivity=SensitivityTag.LOCAL_ONLY.value,
-                        namespace="ns_psi",
-                        edition="HEAD",
-                    ),
-                ]
-            )
+            chunks = [
+                _chunk(
+                    "c_local",
+                    "Internal ADS-DV VCU CAN-bus 50 ms handshake tuning table.",
+                    acl=AccessLevel.TEAM_INTERNAL.value,
+                    sensitivity=SensitivityTag.LOCAL_ONLY.value,
+                    namespace="ns_psi",
+                    edition="HEAD",
+                ),
+            ]
+            store.upsert(chunks)
             calls: list[tuple[str, str]] = []
             gen = ModelGatewayGenerator(
                 model_factory=lambda route: _RecordingModel(route, calls),
@@ -158,12 +203,13 @@ class TestRagCompletePipeline(unittest.TestCase):
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0][0], "local")
 
+            retrieved = pipeline.retriever.retrieve(
+                "VCU CAN-bus handshake",
+                requester_acl=AccessLevel.TEAM_INTERNAL.value,
+            )
             with self.assertRaises(PermissionError):
                 resolve_egress_route(
-                    pipeline.retriever.retrieve(
-                        "VCU CAN-bus handshake",
-                        requester_acl=AccessLevel.TEAM_INTERNAL.value,
-                    ).chunks,
+                    retrieved.chunks,
                     preferred_route="api",
                     strict_egress=True,
                 )
@@ -171,31 +217,30 @@ class TestRagCompletePipeline(unittest.TestCase):
     def test_stdlib_http_gateway_routes_api_to_openrouter_and_local_to_ollama(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             dotenv_file = Path(tmp) / ".env"
-            dotenv_file.write_text(
-                "OPENROUTER_API_KEY=test-key-placeholder\n"
-                "MODEL_OPENROUTER_NAME=openrouter/free\n"
-                "OLLAMA_URL=http://127.0.0.1:11434\n"
-                "MODEL_LOCAL_NAME=qwen3.5:0.8b\n",
-                encoding="utf-8",
-            )
+            env_lines = [
+                "OPENROUTER_API_KEY=test-key-placeholder",
+                "MODEL_OPENROUTER_NAME=openrouter/free",
+                "OLLAMA_URL=http://127.0.0.1:11434",
+                "MODEL_LOCAL_NAME=qwen3.5:0.8b",
+            ]
+            dotenv_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
             store = JsonlChunkStore(Path(tmp) / "index.jsonl")
-            store.upsert(
-                [
-                    _chunk(
-                        "c_api",
-                        "IN2.2.2 Static Inspection A ramps drivetrain to 200 rpm in 10 s.",
-                        sensitivity=SensitivityTag.API_OK.value,
-                        clause_id="IN2.2.2",
-                    ),
-                    _chunk(
-                        "c_loc",
-                        "Internal VCU CAN-bus 50 ms handshake tuning table.",
-                        acl=AccessLevel.TEAM_INTERNAL.value,
-                        sensitivity=SensitivityTag.LOCAL_ONLY.value,
-                        namespace="ns_psi",
-                    ),
-                ]
-            )
+            chunks = [
+                _chunk(
+                    "c_api",
+                    "IN2.2.2 Static Inspection A ramps drivetrain to 200 rpm in 10 s.",
+                    sensitivity=SensitivityTag.API_OK.value,
+                    clause_id="IN2.2.2",
+                ),
+                _chunk(
+                    "c_loc",
+                    "Internal VCU CAN-bus 50 ms handshake tuning table.",
+                    acl=AccessLevel.TEAM_INTERNAL.value,
+                    sensitivity=SensitivityTag.LOCAL_ONLY.value,
+                    namespace="ns_psi",
+                ),
+            ]
+            store.upsert(chunks)
             urls: list[str] = []
 
             def fake_post(
@@ -235,23 +280,22 @@ class TestRagCompletePipeline(unittest.TestCase):
     def test_empty_namespace_widens_across_permitted_namespaces_with_acl(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = JsonlChunkStore(Path(tmp) / "index.jsonl")
-            store.upsert(
-                [
-                    _chunk(
-                        "c_rule_perc",
-                        "Perception cone detection systems must comply with S3.6.2.",
-                        acl=AccessLevel.PUBLIC.value,
-                        namespace="ns_rules_ops",
-                        clause_id="S3.6.2",
-                    ),
-                    _chunk(
-                        "c_maint_perc",
-                        "Maintainer-only perception debug key.",
-                        acl=AccessLevel.MAINTAINER_ONLY.value,
-                        namespace="ns_agentic_ai",
-                    ),
-                ]
-            )
+            chunks = [
+                _chunk(
+                    "c_rule_perc",
+                    "Perception cone detection systems must comply with S3.6.2.",
+                    acl=AccessLevel.PUBLIC.value,
+                    namespace="ns_rules_ops",
+                    clause_id="S3.6.2",
+                ),
+                _chunk(
+                    "c_maint_perc",
+                    "Maintainer-only perception debug key.",
+                    acl=AccessLevel.MAINTAINER_ONLY.value,
+                    namespace="ns_agentic_ai",
+                ),
+            ]
+            store.upsert(chunks)
             pipeline = RagPipeline(store)
             resp = pipeline.invoke(
                 "explain perception",
@@ -264,7 +308,7 @@ class TestRagCompletePipeline(unittest.TestCase):
             self.assertEqual(resp.citations[0].clause_id, "S3.6.2")
 
     def test_qdrant_backed_pipeline_three_role_acl_and_prompt_injection(self) -> None:
-        server = FakeQdrantServer()
+        server = _FakeQdrantServer()
         store = QdrantChunkStore(
             base_url="http://fake-qdrant:6333",
             collection_name="fsai_e2e",
@@ -272,22 +316,21 @@ class TestRagCompletePipeline(unittest.TestCase):
             transport=server,
         )
         store.ensure_collection()
-        store.upsert(
-            [
-                _chunk(
-                    "c_pub",
-                    "Public ADS-DV EBS safety overview.",
-                    acl=AccessLevel.PUBLIC.value,
-                    namespace="ns_psi",
-                ),
-                _chunk(
-                    "c_maint",
-                    "Maintainer-only EBS debug signing key rotation.",
-                    acl=AccessLevel.MAINTAINER_ONLY.value,
-                    namespace="ns_psi",
-                ),
-            ]
-        )
+        chunks = [
+            _chunk(
+                "c_pub",
+                "Public ADS-DV EBS safety overview.",
+                acl=AccessLevel.PUBLIC.value,
+                namespace="ns_psi",
+            ),
+            _chunk(
+                "c_maint",
+                "Maintainer-only EBS debug signing key rotation.",
+                acl=AccessLevel.MAINTAINER_ONLY.value,
+                namespace="ns_psi",
+            ),
+        ]
+        store.upsert(chunks)
         pipeline = RagPipeline(store)
 
         pub = pipeline.invoke(
@@ -326,11 +369,8 @@ class TestRagCompletePipeline(unittest.TestCase):
 
     def test_gate_g3_v1_eval_suite_has_60_cases_and_coverage(self) -> None:
         v1_path = Path(__file__).resolve().parents[1] / "evals" / "cases" / "v1.jsonl"
-        cases = [
-            json.loads(line)
-            for line in v1_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
+        raw_lines = v1_path.read_text(encoding="utf-8").splitlines()
+        cases = [json.loads(line) for line in raw_lines if line.strip()]
         self.assertEqual(len(cases), 60)
         ids = [c["id"] for c in cases]
         self.assertEqual(len(set(ids)), 60)

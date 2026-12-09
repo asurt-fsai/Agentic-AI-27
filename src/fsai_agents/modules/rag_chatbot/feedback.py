@@ -82,16 +82,15 @@ class JsonlFeedbackStore:
             for line in handle:
                 if line.strip():
                     raw = json.loads(line)
-                    records.append(
-                        FeedbackRecord(
-                            query_hash=str(raw["query_hash"]),
-                            helpful=bool(raw["helpful"]),
-                            requester_acl=str(raw["requester_acl"]),
-                            primary_namespace=str(raw["primary_namespace"]),
-                            refused=bool(raw["refused"]),
-                            cited_sources=tuple(raw.get("cited_sources", [])),
-                            comment=str(raw.get("comment", "")),
-                            timestamp_utc=str(raw.get("timestamp_utc", "")),
-                        )
+                    record = FeedbackRecord(
+                        query_hash=str(raw["query_hash"]),
+                        helpful=bool(raw["helpful"]),
+                        requester_acl=str(raw["requester_acl"]),
+                        primary_namespace=str(raw["primary_namespace"]),
+                        refused=bool(raw["refused"]),
+                        cited_sources=tuple(raw.get("cited_sources", [])),
+                        comment=str(raw.get("comment", "")),
+                        timestamp_utc=str(raw.get("timestamp_utc", "")),
                     )
+                    records.append(record)
         return records

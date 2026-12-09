@@ -27,9 +27,7 @@ def _build_pipeline(args: argparse.Namespace) -> RagPipeline:
     else:
         store = JsonlChunkStore(Path(args.index))
 
-    generator = (
-        ModelGatewayGenerator() if args.use_llm else GroundedExtractiveGenerator()
-    )
+    generator = ModelGatewayGenerator() if args.use_llm else GroundedExtractiveGenerator()
     inv_path = Path(args.inventory) if args.inventory else None
     return RagPipeline(store, generator=generator, inventory_path=inv_path)
 
@@ -177,10 +175,8 @@ def main() -> int:
         print("\nCitations:")
         for idx, cit in enumerate(resp.citations, start=1):
             clause = f" ({cit.clause_id})" if cit.clause_id else ""
-            print(
-                f"  [{idx}] {cit.source_id}{clause} | {cit.file_path} "
-                f"| {cit.edition} | updated {cit.updated_at}"
-            )
+            meta = f"{cit.file_path} | {cit.edition} | updated {cit.updated_at}"
+            print(f"  [{idx}] {cit.source_id}{clause} | {meta}")
     return 0
 
 

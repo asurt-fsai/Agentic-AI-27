@@ -49,6 +49,7 @@ class RagResponse:
     latency_ms: float
 
     def to_dict(self) -> dict[str, Any]:
+        signals = {k: list(v) for k, v in self.routing_decision.matched_signals.items()}
         return {
             "query": self.query,
             "answer": self.answer,
@@ -59,9 +60,7 @@ class RagResponse:
                 "candidate_namespaces": list(self.routing_decision.candidate_namespaces),
                 "cross_module": self.routing_decision.cross_module,
                 "confidence": self.routing_decision.confidence,
-                "matched_signals": {
-                    k: list(v) for k, v in self.routing_decision.matched_signals.items()
-                },
+                "matched_signals": signals,
                 "requester_acl": self.routing_decision.requester_acl,
                 "allowed_acls": sorted(self.routing_decision.allowed_acls),
                 "qdrant_filter": self.routing_decision.qdrant_filter,
@@ -225,14 +224,14 @@ class RagPipeline:
 
         if not verification.passed:
             elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
+            target = refusal.escalation_target
+            suffix = f"ask {target} or FS Question Database."
+            fail_msg = f"Cannot confirm with verified citations; {suffix}"
             fail_refusal = RefusalDecision(
                 should_refuse=True,
                 reason="citation verification failed on retrieved evidence",
-                escalation_target=refusal.escalation_target,
-                refusal_message=(
-                    "Cannot confirm with verified citations; "
-                    f"ask {refusal.escalation_target} or FS Question Database."
-                ),
+                escalation_target=target,
+                refusal_message=fail_msg,
                 top_score=refusal.top_score,
                 injection_flagged_chunks=list(refusal.injection_flagged_chunks),
             )

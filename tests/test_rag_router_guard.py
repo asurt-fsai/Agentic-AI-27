@@ -100,9 +100,8 @@ class TestRagRouterAndAccessGuard(unittest.TestCase):
         self.assertEqual(guard.validate_role(None), AccessLevel.PUBLIC.value)
         self.assertEqual(guard.allowed_acls("unknown-role"), frozenset({AccessLevel.PUBLIC.value}))
         self.assertFalse(guard.is_namespace_permitted("ns_agentic_ai", AccessLevel.PUBLIC.value))
-        self.assertTrue(
-            guard.is_namespace_permitted("ns_agentic_ai", AccessLevel.MAINTAINER_ONLY.value)
-        )
+        maint_acl = AccessLevel.MAINTAINER_ONLY.value
+        self.assertTrue(guard.is_namespace_permitted("ns_agentic_ai", maint_acl))
         with self.assertRaises(PermissionError):
             guard.build_filter("public", namespace="ns_agentic_ai")
 
@@ -134,35 +133,34 @@ class TestRagRouterAndAccessGuard(unittest.TestCase):
     def test_route_and_retrieve_enforces_pre_retrieval_acl_and_citations(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = JsonlChunkStore(Path(tmp) / "index.jsonl")
-            store.upsert(
-                [
-                    _make_chunk(
-                        "c_psi_pub",
-                        "Public ADS-DV VCU CAN-bus overview and heartbeat timing.",
-                        acl=AccessLevel.PUBLIC.value,
-                        namespace="ns_psi",
-                    ),
-                    _make_chunk(
-                        "c_psi_team",
-                        "Internal VCU CAN-bus heartbeat 50 ms handshake thresholds.",
-                        acl=AccessLevel.TEAM_INTERNAL.value,
-                        namespace="ns_psi",
-                    ),
-                    _make_chunk(
-                        "c_psi_maint",
-                        "Maintainer-only VCU CAN-bus debug credentials and unlock sequence.",
-                        acl=AccessLevel.MAINTAINER_ONLY.value,
-                        namespace="ns_psi",
-                    ),
-                    _make_chunk(
-                        "c_psi_excluded",
-                        "Excluded VCU raw phone contact sheet.",
-                        acl=AccessLevel.PUBLIC.value,
-                        sensitivity=SensitivityTag.EXCLUDED.value,
-                        namespace="ns_psi",
-                    ),
-                ]
-            )
+            chunks = [
+                _make_chunk(
+                    "c_psi_pub",
+                    "Public ADS-DV VCU CAN-bus overview and heartbeat timing.",
+                    acl=AccessLevel.PUBLIC.value,
+                    namespace="ns_psi",
+                ),
+                _make_chunk(
+                    "c_psi_team",
+                    "Internal VCU CAN-bus heartbeat 50 ms handshake thresholds.",
+                    acl=AccessLevel.TEAM_INTERNAL.value,
+                    namespace="ns_psi",
+                ),
+                _make_chunk(
+                    "c_psi_maint",
+                    "Maintainer-only VCU CAN-bus debug credentials and unlock sequence.",
+                    acl=AccessLevel.MAINTAINER_ONLY.value,
+                    namespace="ns_psi",
+                ),
+                _make_chunk(
+                    "c_psi_excluded",
+                    "Excluded VCU raw phone contact sheet.",
+                    acl=AccessLevel.PUBLIC.value,
+                    sensitivity=SensitivityTag.EXCLUDED.value,
+                    namespace="ns_psi",
+                ),
+            ]
+            store.upsert(chunks)
             retriever = HybridRetriever(store)
             router = IntentRouter()
 
