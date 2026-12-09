@@ -31,6 +31,8 @@ GITHUB_REPO_OWNER=asurt-fsai
 GITHUB_REPO_NAME=Agentic-AI-27
 ```
 
+**Also fill in the base stack secrets.** `docker compose` reads both compose files completely, so these must be non-empty in `deploy/.env` even though the assistant does not use them: `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD`, `REDIS_AUTH`, `MINIO_ROOT_PASSWORD`, `NEXTAUTH_SECRET`, `SALT`, `ENCRYPTION_KEY` and `APP_DB_PASSWORD`. Generate each with `openssl rand -hex 32`. If one is empty, the start command stops with `required variable ... is missing a value` (found in the Docker test on 9 December 2026).
+
 ---
 
 ## 3. Start & Verify
@@ -111,7 +113,8 @@ Other checks:
 - **Repeat delivery:** redelivering PR 2's `opened` event returned 200 `duplicate` and left one comment.
 - **Kill switch:** with the service stopped, a new commit produced a 502 delivery and the comment did not change. After restart, redelivering that event edited the same comment (`+6` to `+8`). The Docker stop command in section 5 was not exercised, because the trial ran the service directly.
 - **Permissions found in the trial:** posting a comment on a pull request needs `pull_requests: write` together with `issues: write` (the API answered `needs: issues=write; pull_requests=write`). The earlier `pull_requests: read` design failed with 403. Because that scope could also merge or approve, the clients expose no such function and a test enforces it. The team should accept this explicitly.
-- **Not yet done:** run in Docker, and run against the real `asurt-fsai` repository.
+- **Docker (9 December 2026, one Mac with Docker Desktop, temporary tunnel):** the start command from section 3 built the image and the container reached `healthy`; the log showed `repository assistant listening on port 8080`. A new commit on PR 2 edited the same comment in place (`+9` to `+11`) and kept the Review section. The kill switch from section 5 (`docker compose ... stop github-assistant`) worked: a new commit produced no comment change. After starting the container again, redelivering the failed delivery in Recent Deliveries updated the comment. One problem found: the start command fails until the base stack secrets are filled in (see section 2).
+- **Not yet done:** run on the real `asurt-fsai` repository behind a stable HTTPS address, and an install by the CI team from this runbook.
 
 Pass = 5 comments posted, judged correct by the authors, no second comment on any PR, kill switch works. **Result: passed in the scratch repo.**
 
@@ -126,4 +129,4 @@ Pass = 5 comments posted, judged correct by the authors, no second comment on an
 | T099 swarm graph | A trial PR goes through the graph | The service runs `GitHubSwarmGraph` for every event; the trial PRs in section 6 went through it. Test: `tests/test_github_swarm_and_summary.py`. | None. |
 | T100 permission test | Test passes | `tests/test_github_permissions.py`: the review bot, Git helper, conflict agent and summary agent can only comment or draft; merge, push, commit and delete are denied. | None. |
 
-T101 (install by the CI team from this runbook) and T102 (one-week pilot) are not done: Docker has not been run, and the app is not yet installed on the real `asurt-fsai` repository.
+T101 (install by the CI team from this runbook) and T102 (one-week pilot) are not done. Docker has now been tested on one Mac (section 6), but the app is not yet installed on the real `asurt-fsai` repository, there is no stable HTTPS host yet, and the CI team has not followed this runbook.
