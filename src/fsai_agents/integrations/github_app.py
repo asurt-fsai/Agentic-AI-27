@@ -14,10 +14,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
+# GitHub's "create a comment" endpoint needs issues=write AND pull_requests=write when the
+# target is a pull request (confirmed against the live API: "needs: issues=write;
+# pull_requests=write"). pull_requests=write could also merge or approve, so the clients in
+# this module must never offer such an action; a test enforces that.
 ALLOWED_APP_PERMISSIONS: dict[str, str] = {
     "metadata": "read",
     "contents": "read",
-    "pull_requests": "read",
+    "pull_requests": "write",
     "issues": "write",
 }
 

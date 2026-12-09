@@ -11,8 +11,8 @@
 2. GitHub App registered on the `asurt-fsai` organization using `deploy/github-assistant/app-manifest.json`:
    - `metadata: read`
    - `contents: read`
-   - `pull_requests: read` (read PR metadata only)
-   - `issues: write` (PR comments use the issue comments endpoint, so this is the only write scope)
+   - `pull_requests: write` (GitHub requires this, together with `issues: write`, to post a comment on a pull request; confirmed on the live API in the trial. It could also merge or approve, so the code has no such function and a test keeps it that way)
+   - `issues: write` (the same comment endpoint)
    - **Verify explicitly:** `contents` is NOT `write`, `administration` is NOT granted, `workflows` is NOT granted.
    - Subscribe to the **`pull_request`** event only. Set the webhook URL to `https://<your-host>/webhook` and choose a long random **webhook secret** (the same value goes into `GITHUB_WEBHOOK_SECRET` below).
    - The service listens on `127.0.0.1:8080` only. Put a tunnel or reverse proxy in front of it that exposes **only `/webhook`**.
@@ -96,8 +96,21 @@ Run this once after the first start, with the CI team watching.
 5. Click **Redeliver** on one delivery in Recent Deliveries and confirm no duplicate comment appears.
 6. Run the kill switch from section 5 once, open a PR, and confirm nothing is posted. Start it again.
 
+Trial run on 2026-12-09 in a private scratch repo (`omarelmashat/fsai-assistant-trial`) with a throwaway GitHub App, service run directly from the project venv behind a Cloudflare quick tunnel. The author of all five PRs was Omar Elmashat.
+
 | PR | Author | Summary correct? | Notes |
 |---|---|---|---|
-|   |   |   |   |
+| 1 (docs only, `docs/trial-update-notes`) | Omar Elmashat | Yes | Comment appeared within seconds. After two more commits the **same** comment was edited (`+10` to `+12`), never duplicated. |
+| 2 (code, `feature/trial-add-divide`) | Omar Elmashat | Yes | `+6 / -0`, file listed under "source". |
+| 3 (rename, `refactor/trial-rename-calc`) | Omar Elmashat | Yes | Shows only the new name `src/math_utils.py`, not that it was renamed from `src/calc.py`. |
+| 4 (broken branch name and commit title, `trial-bad-name`) | Omar Elmashat | Yes | Plain summary only; the assistant does not warn about the rule breaks (the `repo-rules` workflow does that). |
+| 5 (`.env` file, `chore/trial-env-file`) | Omar Elmashat | Yes | "Security & Scope Warnings" shows the excluded path; none of the file text appears. The warning shows a raw pattern, and "1 file(s)" next to `+0 / -0` can confuse. |
 
-Pass = 5 comments posted, judged correct by the authors, no second comment on any PR, kill switch works.
+Other checks:
+
+- **Repeat delivery:** redelivering PR 2's `opened` event returned 200 `duplicate` and left one comment.
+- **Kill switch:** with the service stopped, a new commit produced a 502 delivery and the comment did not change. After restart, redelivering that event edited the same comment (`+6` to `+8`). The Docker stop command in section 5 was not exercised, because the trial ran the service directly.
+- **Permissions found in the trial:** posting a comment on a pull request needs `pull_requests: write` together with `issues: write` (the API answered `needs: issues=write; pull_requests=write`). The earlier `pull_requests: read` design failed with 403. Because that scope could also merge or approve, the clients expose no such function and a test enforces it. The team should accept this explicitly.
+- **Not yet done:** run in Docker, and run against the real `asurt-fsai` repository.
+
+Pass = 5 comments posted, judged correct by the authors, no second comment on any PR, kill switch works. **Result: passed in the scratch repo.**
