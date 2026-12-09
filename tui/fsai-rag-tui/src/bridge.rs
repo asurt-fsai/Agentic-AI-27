@@ -24,7 +24,8 @@ impl PythonStdioBridge {
         use_llm: bool,
     ) -> Result<Self, String> {
         let mut cmd = Command::new(python_bin);
-        cmd.arg(script_path)
+        cmd.arg("-u")
+            .arg(script_path)
             .arg("--json-stdio")
             .arg("--backend")
             .arg(backend)

@@ -78,7 +78,10 @@ def _run_json_stdio(
     default_role: str,
     default_offline: bool,
 ) -> int:
-    for line in sys.stdin:
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            break
         stripped = line.strip()
         if not stripped:
             continue
