@@ -232,6 +232,37 @@ class TestRagCompletePipeline(unittest.TestCase):
             self.assertEqual(loc_resp.answer, "Ollama local answer.")
             self.assertIn("127.0.0.1:11434/api/chat", urls[1])
 
+    def test_empty_namespace_widens_across_permitted_namespaces_with_acl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = JsonlChunkStore(Path(tmp) / "index.jsonl")
+            store.upsert(
+                [
+                    _chunk(
+                        "c_rule_perc",
+                        "Perception cone detection systems must comply with S3.6.2.",
+                        acl=AccessLevel.PUBLIC.value,
+                        namespace="ns_rules_ops",
+                        clause_id="S3.6.2",
+                    ),
+                    _chunk(
+                        "c_maint_perc",
+                        "Maintainer-only perception debug key.",
+                        acl=AccessLevel.MAINTAINER_ONLY.value,
+                        namespace="ns_agentic_ai",
+                    ),
+                ]
+            )
+            pipeline = RagPipeline(store)
+            resp = pipeline.invoke(
+                "explain perception",
+                requester_acl=AccessLevel.PUBLIC.value,
+            )
+            self.assertFalse(resp.refused)
+            self.assertEqual(resp.routing_decision.primary_namespace, "ns_perception")
+            self.assertEqual(resp.contributing_namespaces, ("ns_rules_ops",))
+            self.assertEqual(len(resp.citations), 1)
+            self.assertEqual(resp.citations[0].clause_id, "S3.6.2")
+
     def test_qdrant_backed_pipeline_three_role_acl_and_prompt_injection(self) -> None:
         server = FakeQdrantServer()
         store = QdrantChunkStore(

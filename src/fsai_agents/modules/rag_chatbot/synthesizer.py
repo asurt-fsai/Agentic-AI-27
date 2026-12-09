@@ -367,6 +367,19 @@ class CrossModuleRetriever:
                 top_k=top_k,
                 apply_u_shape=apply_u_shape,
             )
+            # If the routed namespace has no indexed chunks yet, widen across all
+            # ACL-permitted namespaces while preserving strict pre-retrieval ACLs.
+            if not single.chunks and ns_filter is not None:
+                single = self.retriever.retrieve(
+                    query,
+                    requester_acl=decision.requester_acl,
+                    namespace=None,
+                    edition=edition,
+                    sensitivity=sensitivity,
+                    candidate_k=candidate_k,
+                    top_k=top_k,
+                    apply_u_shape=apply_u_shape,
+                )
             used_ns = tuple(dict.fromkeys(item.chunk.metadata.namespace for item in single.chunks))
             counts: dict[str, int] = {}
             for item in single.chunks:
