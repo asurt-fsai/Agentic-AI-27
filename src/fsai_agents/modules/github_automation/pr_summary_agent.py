@@ -336,8 +336,12 @@ class PRSummaryAgent:
         pr: PullRequestContext,
         *,
         post: bool = True,
+        review: PRReviewResult | None = None,
     ) -> PRSummaryResult:
-        """Build a PR summary and optionally post it as a PR comment (Level 2)."""
+        """Build a PR summary and optionally post it as a PR comment (Level 2).
+
+        If a comment-only `review` is given, its findings go into the same comment.
+        """
         action = Action(
             name="github.comment",
             kind=ActionKind.WRITE if post else ActionKind.DRAFT,
@@ -385,6 +389,7 @@ class PRSummaryAgent:
             total_del=total_del,
             warnings=warnings,
             llm_overview=llm_overview,
+            review=review,
         )
 
         posted = False
@@ -441,6 +446,7 @@ class PRSummaryAgent:
         total_del: int,
         warnings: Sequence[str],
         llm_overview: str,
+        review: PRReviewResult | None = None,
     ) -> str:
         lines: list[str] = [
             f"### PR Summary — #{pr.pr_number}: {pr.title}",
@@ -464,4 +470,13 @@ class PRSummaryAgent:
             lines.append("#### Security & Scope Warnings")
             for warn in warnings:
                 lines.append(f"- {warn}")
+        if review is not None:
+            lines.append("")
+            lines.append("#### Review (comment-only)")
+            if not review.findings:
+                lines.append("- No policy, secret, or test-coverage issues detected.")
+            for item in review.findings:
+                loc = f" (`{item.file_path}`)" if item.file_path else ""
+                head = f"**[{item.severity.upper()}] {item.category}**{loc}"
+                lines.append(f"- {head}: {item.message}")
         return "\n".join(lines)
