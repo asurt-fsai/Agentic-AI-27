@@ -227,6 +227,8 @@ log/
 *.bag
 *.db3
 *.mcap
+data/index.jsonl
+data/rag_feedback.jsonl
 
 # Model weights and large files
 *.pt

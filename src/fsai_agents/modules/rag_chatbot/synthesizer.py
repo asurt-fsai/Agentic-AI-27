@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import json
+import os
 import re
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
 from fsai_agents.core.policy.sensitivity import SensitivityTag
@@ -17,6 +21,114 @@ from fsai_agents.modules.rag_chatbot.retrieval import (
 from fsai_agents.modules.rag_chatbot.router import RoutingDecision
 
 _WHITESPACE_RE = re.compile(r"\s+")
+_OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
+
+HttpJsonTransport = Callable[[str, dict[str, str], dict[str, Any], float], dict[str, Any]]
+
+
+def _load_dotenv_values(dotenv_path: Path | None = None) -> dict[str, str]:
+    """Read KEY=VALUE pairs from a local .env file without requiring python-dotenv."""
+    candidates = [dotenv_path] if dotenv_path is not None else [Path(".env")]
+    values: dict[str, str] = {}
+    for candidate in candidates:
+        if candidate is None or not candidate.is_file():
+            continue
+        for raw_line in candidate.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key:
+                values[key] = val
+    return values
+
+
+def _get_env(key: str, default: str = "", dotenv_values: dict[str, str] | None = None) -> str:
+    val = os.environ.get(key)
+    if val:
+        return val
+    if dotenv_values and key in dotenv_values and dotenv_values[key]:
+        return dotenv_values[key]
+    return default
+
+
+def _default_http_post_json(
+    url: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    timeout: float,
+) -> dict[str, Any]:
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8")
+        return json.loads(raw) if raw else {}
+
+
+class _StdlibGatewayModel:
+    """Zero-dependency OpenRouter/Ollama HTTP fallback when langchain_* is unavailable."""
+
+    def __init__(
+        self,
+        route: str,
+        *,
+        http_transport: HttpJsonTransport | None = None,
+        dotenv_path: Path | None = None,
+    ) -> None:
+        self.route = route
+        self._post = http_transport or _default_http_post_json
+        self._env = _load_dotenv_values(dotenv_path)
+
+    def invoke(self, prompt: str) -> Any:
+        if self.route == "local":
+            ollama_url = _get_env("OLLAMA_URL", "http://localhost:11434", self._env).rstrip("/")
+            model_name = _get_env("MODEL_LOCAL_NAME", "qwen3.5:0.8b", self._env)
+            timeout = float(_get_env("MODEL_LOCAL_TIMEOUT", "120", self._env))
+            resp = self._post(
+                f"{ollama_url}/api/chat",
+                {"Content-Type": "application/json"},
+                {
+                    "model": model_name,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "stream": False,
+                },
+                timeout,
+            )
+            content = resp.get("message", {}).get("content", "")
+            return type("Msg", (), {"content": content})()
+
+        if self.route in {"api", "openrouter"}:
+            api_key = _get_env("OPENROUTER_API_KEY", "", self._env)
+            if not api_key:
+                raise RuntimeError("OPENROUTER_API_KEY is not set.")
+            model_name = _get_env(
+                "MODEL_OPENROUTER_NAME",
+                "nvidia/nemotron-3.5-lightning:free",
+                self._env,
+            )
+            timeout = float(_get_env("MODEL_API_TIMEOUT", "60", self._env))
+            headers = {
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+                "HTTP-Referer": "https://github.com/asurt-fsai/Agentic-AI-27",
+                "X-Title": "ASURT FS-AI RAG Assistant",
+            }
+            resp = self._post(
+                _OPENROUTER_CHAT_URL,
+                headers,
+                {
+                    "model": model_name,
+                    "messages": [{"role": "user", "content": prompt}],
+                },
+                timeout,
+            )
+            choices = resp.get("choices") or []
+            content = choices[0].get("message", {}).get("content", "") if choices else ""
+            return type("Msg", (), {"content": content})()
+
+        raise ValueError(f"Unsupported route: {self.route!r}")
 
 
 def resolve_egress_route(
@@ -112,23 +224,36 @@ class GroundedExtractiveGenerator:
 
 
 class ModelGatewayGenerator:
-    """LLM-backed generator routed exclusively through core.llm.models.get_model()."""
+    """LLM-backed generator routed through core.llm.models.get_model() with stdlib fallback."""
 
     def __init__(
         self,
         *,
         model_factory: Callable[[str], Any] | None = None,
+        http_transport: HttpJsonTransport | None = None,
+        dotenv_path: Path | None = None,
         fallback: AnswerGenerator | None = None,
     ) -> None:
         self._model_factory = model_factory
+        self._http_transport = http_transport
+        self._dotenv_path = dotenv_path
         self._fallback = fallback or GroundedExtractiveGenerator()
 
     def _get_model(self, route: str) -> Any:
         if self._model_factory is not None:
             return self._model_factory(route)
-        from fsai_agents.core.llm.models import get_model
+        if self._http_transport is not None:
+            return _StdlibGatewayModel(
+                route,
+                http_transport=self._http_transport,
+                dotenv_path=self._dotenv_path,
+            )
+        try:
+            from fsai_agents.core.llm.models import get_model
 
-        return get_model(route)
+            return get_model(route)
+        except ImportError:
+            return _StdlibGatewayModel(route, dotenv_path=self._dotenv_path)
 
     def _build_prompt(
         self,

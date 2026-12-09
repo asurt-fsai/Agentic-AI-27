@@ -168,6 +168,70 @@ class TestRagCompletePipeline(unittest.TestCase):
                     strict_egress=True,
                 )
 
+    def test_stdlib_http_gateway_routes_api_to_openrouter_and_local_to_ollama(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dotenv_file = Path(tmp) / ".env"
+            dotenv_file.write_text(
+                "OPENROUTER_API_KEY=test-key-placeholder\n"
+                "MODEL_OPENROUTER_NAME=openrouter/free\n"
+                "OLLAMA_URL=http://127.0.0.1:11434\n"
+                "MODEL_LOCAL_NAME=qwen3.5:0.8b\n",
+                encoding="utf-8",
+            )
+            store = JsonlChunkStore(Path(tmp) / "index.jsonl")
+            store.upsert(
+                [
+                    _chunk(
+                        "c_api",
+                        "IN2.2.2 Static Inspection A ramps drivetrain to 200 rpm in 10 s.",
+                        sensitivity=SensitivityTag.API_OK.value,
+                        clause_id="IN2.2.2",
+                    ),
+                    _chunk(
+                        "c_loc",
+                        "Internal VCU CAN-bus 50 ms handshake tuning table.",
+                        acl=AccessLevel.TEAM_INTERNAL.value,
+                        sensitivity=SensitivityTag.LOCAL_ONLY.value,
+                        namespace="ns_psi",
+                    ),
+                ]
+            )
+            urls: list[str] = []
+
+            def fake_post(
+                url: str,
+                headers: dict[str, str],
+                payload: dict[str, Any],
+                timeout: float,
+            ) -> dict[str, Any]:
+                urls.append(url)
+                if "openrouter.ai" in url:
+                    return {"choices": [{"message": {"content": "OpenRouter grounded answer."}}]}
+                return {"message": {"content": "Ollama local answer."}}
+
+            gen = ModelGatewayGenerator(http_transport=fake_post, dotenv_path=dotenv_file)
+            pipeline = RagPipeline(store, generator=gen)
+
+            api_resp = pipeline.invoke(
+                "What does IN2.2.2 require?",
+                requester_acl=AccessLevel.PUBLIC.value,
+                preferred_route="api",
+                offline=False,
+            )
+            self.assertEqual(api_resp.egress_route, "api")
+            self.assertEqual(api_resp.answer, "OpenRouter grounded answer.")
+            self.assertIn("openrouter.ai", urls[0])
+
+            loc_resp = pipeline.invoke(
+                "What is the VCU CAN-bus handshake tuning table?",
+                requester_acl=AccessLevel.TEAM_INTERNAL.value,
+                preferred_route="api",
+                offline=False,
+            )
+            self.assertEqual(loc_resp.egress_route, "local")
+            self.assertEqual(loc_resp.answer, "Ollama local answer.")
+            self.assertIn("127.0.0.1:11434/api/chat", urls[1])
+
     def test_qdrant_backed_pipeline_three_role_acl_and_prompt_injection(self) -> None:
         server = FakeQdrantServer()
         store = QdrantChunkStore(
