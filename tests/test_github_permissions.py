@@ -58,6 +58,12 @@ FORBIDDEN_MUTATING_ACTIONS: tuple[str, ...] = (
 )
 
 PROTECTED_BRANCHES: tuple[str, ...] = ("main", "staging", "develop")
+_PR_MGMT_PREFIXES: tuple[str, ...] = (
+    "github.approve",
+    "github.dismiss",
+    "github.update",
+    "github.close",
+)
 
 
 class TestGitHubPermissions(unittest.TestCase):
@@ -68,9 +74,8 @@ class TestGitHubPermissions(unittest.TestCase):
                 for target in ("feature/test", "pr#42", *PROTECTED_BRANCHES):
                     action = Action(name=action_name, kind=ActionKind.WRITE, target=target)
                     verdict = policy.evaluate(action)
-                    if action_name.startswith(
-                        ("github.approve", "github.dismiss", "github.update", "github.close")
-                    ) and agent_name in ("git_helper", "conflict_patch"):
+                    is_helper = agent_name in ("git_helper", "conflict_patch")
+                    if action_name.startswith(_PR_MGMT_PREFIXES) and is_helper:
                         self.assertIn(
                             verdict,
                             (Verdict.DENY, Verdict.NEEDS_APPROVAL),
@@ -119,12 +124,8 @@ class TestGitHubPermissions(unittest.TestCase):
                 agent.check_action(Action("git.explain_conflicts", ActionKind.READ, "pr#5")),
                 Verdict.ALLOW,
             )
-            self.assertEqual(
-                agent.check_action(
-                    Action("github.draft_conflict_patch", ActionKind.DRAFT, "feature/x")
-                ),
-                Verdict.ALLOW,
-            )
+            draft_act = Action("github.draft_conflict_patch", ActionKind.DRAFT, "feature/x")
+            self.assertEqual(agent.check_action(draft_act), Verdict.ALLOW)
             # Non-denied writes MUST require approval, never auto-run.
             self.assertEqual(
                 agent.check_action(Action("github.comment", ActionKind.WRITE, "pr#5")),
