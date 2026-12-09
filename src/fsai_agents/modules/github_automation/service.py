@@ -15,6 +15,7 @@ import os
 import queue
 import sys
 import threading
+import urllib.error
 from collections import OrderedDict
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
@@ -161,6 +162,14 @@ class AssistantService:
         return self._swarm.run_pr_workflow(pr, commit_messages=messages, post_summary=True)
 
 
+def _error_detail(exc: urllib.error.HTTPError) -> str:
+    """Return the first part of GitHub's explanation; it holds no secrets."""
+    try:
+        return exc.read(500).decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 class Worker:
     """Takes PR references off the queue and handles them; one failure never stops it."""
 
@@ -172,6 +181,16 @@ class Worker:
         ref = self._jobs.get(timeout=timeout)
         try:
             self._service.handle(ref)
+        except urllib.error.HTTPError as exc:
+            log.error(
+                "GitHub refused a request for pull request %s: %s %s at %s: %s",
+                getattr(ref, "number", ref),
+                exc.code,
+                exc.reason,
+                exc.url,
+                _error_detail(exc),
+            )
+            return False
         except Exception:  # noqa: BLE001 - a bad PR must not stop the service
             log.exception("failed to handle pull request %s", getattr(ref, "number", ref))
             return False

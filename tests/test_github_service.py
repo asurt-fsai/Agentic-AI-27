@@ -366,6 +366,32 @@ def test_worker_keeps_going_after_a_failure() -> None:
     assert handled == [2]
 
 
+def test_worker_logs_the_reason_github_gave(caplog: Any) -> None:
+    import io
+    import logging
+
+    body = b'{"message": "Resource not accessible by integration"}'
+
+    class Service:
+        def handle(self, ref: Any) -> None:
+            raise urllib.error.HTTPError(
+                "https://api.github.com/repos/o/r/issues/1/comments",
+                403,
+                "Forbidden",
+                {},  # type: ignore[arg-type]
+                io.BytesIO(body),
+            )
+
+    jobs: queue.Queue[Any] = queue.Queue()
+    jobs.put(1)
+    with caplog.at_level(logging.ERROR):
+        assert Worker(Service(), jobs).process_one() is False
+    text = caplog.text
+    assert "403" in text
+    assert "Resource not accessible by integration" in text
+    assert "/repos/o/r/issues/1/comments" in text
+
+
 # --- the HTTP front door ------------------------------------------------------
 
 
