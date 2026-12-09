@@ -32,6 +32,10 @@ _FORBIDDEN_SCOPES = {
     "repository_hooks",
     "secrets",
 }
+MAX_COMMENT_PAGES = 10
+MAX_FILE_PAGES = 30
+MAX_COMMIT_PAGES = 10
+
 FORBIDDEN_WRITE_SCOPES: frozenset[str] = frozenset(_FORBIDDEN_SCOPES)
 
 
@@ -44,7 +48,7 @@ class HttpTransport(Protocol):
         url: str,
         headers: dict[str, str],
         payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]: ...
+    ) -> Any: ...
 
 
 class UrllibHttpTransport:
@@ -59,7 +63,7 @@ class UrllibHttpTransport:
         url: str,
         headers: dict[str, str],
         payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> Any:
         body = json.dumps(payload).encode("utf-8") if payload is not None else None
         req = urllib.request.Request(url=url, data=body, headers=headers, method=method)
         with urllib.request.urlopen(req, timeout=self._timeout) as resp:
@@ -210,3 +214,89 @@ class GitHubAppCommentClient:
             headers=headers,
             payload={"body": body},
         )
+
+    def upsert_pr_comment(self, pr_number: int, body: str, marker: str) -> dict[str, Any]:
+        """Update the comment that carries `marker`, or create it if there is none."""
+        token = self._token_manager.get_token()
+        validate_app_permissions(token.permissions)
+        headers = _api_headers(token.token)
+        base = f"{self._api_base_url}/repos/{self._owner}/{self._repo}/issues"
+        for page in range(1, MAX_COMMENT_PAGES + 1):
+            batch = self._transport.request_json(
+                "GET", f"{base}/{pr_number}/comments?per_page=100&page={page}", headers
+            )
+            for comment in batch:
+                if marker in str(comment.get("body", "")):
+                    return self._transport.request_json(
+                        "PATCH",
+                        f"{base}/comments/{comment['id']}",
+                        headers,
+                        payload={"body": body},
+                    )
+            if len(batch) < 100:
+                break
+        return self.post_pr_comment(pr_number, body)
+
+
+class GitHubAppReadClient:
+    """Read-only GitHub client for pull request files and commits (GET requests only)."""
+
+    def __init__(
+        self,
+        *,
+        token_manager: GitHubAppTokenManager,
+        owner: str,
+        repo: str,
+        transport: HttpTransport | None = None,
+        api_base_url: str = "https://api.github.com",
+    ) -> None:
+        self._token_manager = token_manager
+        self._owner = owner
+        self._repo = repo
+        self._transport = transport or UrllibHttpTransport()
+        self._api_base_url = api_base_url.rstrip("/")
+
+    def _get_pages(self, path: str, per_page: int, max_pages: int) -> list[dict[str, Any]]:
+        token = self._token_manager.get_token()
+        validate_app_permissions(token.permissions)
+        headers = _api_headers(token.token)
+        items: list[dict[str, Any]] = []
+        for page in range(1, max_pages + 1):
+            url = (
+                f"{self._api_base_url}/repos/{self._owner}/{self._repo}{path}"
+                f"?per_page={per_page}&page={page}"
+            )
+            batch = self._transport.request_json("GET", url, headers)
+            items.extend(batch)
+            if len(batch) < per_page:
+                break
+        return items
+
+    def list_pr_files(self, pr_number: int, per_page: int = 100) -> list[dict[str, Any]]:
+        """Return the changed files of a pull request (up to 30 pages)."""
+        return self._get_pages(f"/pulls/{pr_number}/files", per_page, MAX_FILE_PAGES)
+
+    def list_pr_commits(self, pr_number: int, per_page: int = 100) -> list[dict[str, Any]]:
+        """Return the commits of a pull request (up to 10 pages)."""
+        return self._get_pages(f"/pulls/{pr_number}/commits", per_page, MAX_COMMIT_PAGES)
+
+
+def _api_headers(token: str) -> dict[str, str]:
+    return {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def make_jwt_signer(private_key_pem: str) -> Callable[[str, datetime], str]:
+    """Return a signer that makes the 10-minute RS256 JWT GitHub asks of an App."""
+    import jwt
+
+    def sign(app_id: str, now: datetime) -> str:
+        current = int(now.timestamp())
+        claims = {"iat": current - 60, "exp": current + 540, "iss": app_id}
+        return jwt.encode(claims, private_key_pem, algorithm="RS256")
+
+    return sign

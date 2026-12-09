@@ -1,24 +1,25 @@
 # Overlay Compose file for T101 Repository Assistant v1.
-# Run alongside the base stack:
-#   docker compose -f deploy/docker-compose.yml -f deploy/github-assistant/docker-compose.yml up -d
+# Run alongside the base stack (all relative paths below are relative to deploy/,
+# because Compose resolves them from the FIRST -f file):
+#   docker compose -f deploy/docker-compose.yml -f deploy/github-assistant/docker-compose.yml up -d github-assistant
 services:
   github-assistant:
     build:
-      context: ../..
+      context: ..
       dockerfile: deploy/agent/Dockerfile
+    command: ["python", "-m", "fsai_agents.modules.github_automation.service"]
     env_file:
-      - ../deploy.env
+      - ./.env
     environment:
-      AGENT_MODULE: github_automation
       GITHUB_APP_ID: ${GITHUB_APP_ID:?set in deploy/.env}
       GITHUB_APP_INSTALLATION_ID: ${GITHUB_APP_INSTALLATION_ID:?set in deploy/.env}
       GITHUB_APP_PRIVATE_KEY_PATH: /run/secrets/github_app.pem
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:?set in deploy/.env}
       GITHUB_REPO_OWNER: ${GITHUB_REPO_OWNER:-asurt-fsai}
       GITHUB_REPO_NAME: ${GITHUB_REPO_NAME:-Agentic-AI-27}
-      DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@app-postgres:5432/${APP_DB_NAME}
-      QDRANT_URL: http://qdrant:6333
-      LANGFUSE_HOST: http://langfuse-web:3000
-      OLLAMA_BASE_URL: http://host.docker.internal:11434/v1
+      PORT: "8080"
+    ports:
+      - "127.0.0.1:8080:8080"   # put a tunnel or reverse proxy in front; expose only /webhook
     volumes:
       - ${GITHUB_APP_PEM_HOST_PATH:?set in deploy/.env}:/run/secrets/github_app.pem:ro
     read_only: true
@@ -27,14 +28,9 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD", "python", "/app/healthcheck.py"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 20s
-    depends_on:
-      app-postgres:
-        condition: service_healthy
-      langfuse-web:
-        condition: service_started
     restart: unless-stopped

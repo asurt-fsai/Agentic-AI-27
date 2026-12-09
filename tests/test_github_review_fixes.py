@@ -223,8 +223,10 @@ def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
     )
 
 
-def make_conflict(tmp_path: Path, name: str, base: str, ours: str, theirs: str) -> Path:
-    repo = tmp_path / "repo"
+def make_conflict(
+    tmp_path: Path, name: str, base: str, ours: str, theirs: str, folder: str = "repo"
+) -> Path:
+    repo = tmp_path / folder
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")
     (repo / name).write_text(base)
@@ -484,3 +486,32 @@ def test_controller_reports_bad_branch_and_bad_commit() -> None:
     report = swarm.run_controller("BadName", ["random words"])
     assert report.passed is False
     assert report.branch_errors and report.commit_errors
+
+
+# --- T096 done-when: 3 trial conflicts get a draft, nothing is committed ----------
+
+
+def test_three_trial_conflicts_get_drafts_and_nothing_is_committed(tmp_path: Path) -> None:
+    trials = (
+        (
+            "same-edit",
+            "calc.py",
+            "def f():\n    return 1\n",
+            "def f():\n    return 3\n",
+            "def f():\n    return 2\n",
+        ),
+        ("imports", "mod.py", "import os\n", "import os\nimport json\n", "import os\nimport sys\n"),
+        ("delete-vs-edit", "util.py", "a = 1\nb = 2\n", "a = 1\n", "a = 1\nb = 3\n"),
+    )
+    for folder, name, base, ours, theirs in trials:
+        repo = make_conflict(tmp_path, name, base, ours, theirs, folder=folder)
+        head_before = git(repo, "rev-parse", "HEAD").stdout
+        content = (repo / name).read_text()
+        draft = MergeConflictPatchAgent().propose_resolution(name, content, target_branch="x")
+        assert draft.status != "refused", folder
+        assert draft.unified_diff or draft.status == "needs_manual_resolution", folder
+        assert draft.requires_human_approval is True
+        assert draft.applied is False and draft.committed is False
+        assert git(repo, "rev-parse", "HEAD").stdout == head_before, f"{folder} moved HEAD"
+        assert f"UU {name}" in git(repo, "status", "--porcelain").stdout, folder
+        assert (repo / name).read_text() == content

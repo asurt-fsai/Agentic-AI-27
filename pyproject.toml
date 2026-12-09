@@ -13,6 +13,7 @@ dependencies = [
     "langgraph-checkpoint-postgres",
     "psycopg[binary,pool]",
     "pypdf",
+    "PyJWT[crypto]",
 ]
 
 [project.optional-dependencies]

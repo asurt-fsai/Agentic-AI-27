@@ -1,7 +1,11 @@
 {
   "name": "asurt-fsai-repo-assistant-v1",
+  "url": "https://github.com/asurt-fsai/Agentic-AI-27",
   "description": "ASURT FS-AI 2027 read-and-comment-only repository assistant (T101). Zero merge, push, commit, or delete rights.",
   "public": false,
+  "hook_attributes": {
+    "url": "https://REPLACE-WITH-YOUR-HOST/webhook"
+  },
   "default_permissions": {
     "metadata": "read",
     "contents": "read",
@@ -9,7 +13,6 @@
     "issues": "write"
   },
   "default_events": [
-    "pull_request",
-    "issue_comment"
+    "pull_request"
   ]
 }
