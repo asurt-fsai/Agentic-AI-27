@@ -1,0 +1,16 @@
+{
+  "module": "Perception Camera",
+  "scope": "<describe the module boundary and launch profile(s) to document>",
+  "checkout": "<absolute path to the Perception Camera checkout, or path relative to this manifest>",
+  "handover": {
+    "path": "<absolute path to the handover, or path relative to this manifest>",
+    "owner_reviewed": false
+  },
+  "evidence": [
+    {"kind": "source", "path": "<checkout-relative interface source>"},
+    {"kind": "launch", "path": "<checkout-relative launch file>"},
+    {"kind": "config", "path": "<checkout-relative runtime configuration>"},
+    {"kind": "message_definition", "path": "<checkout-relative message or interface definition>"},
+    {"kind": "readme", "path": "<checkout-relative existing README, if present>"}
+  ]
+}
