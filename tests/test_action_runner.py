@@ -118,11 +118,13 @@ def workflow_text() -> str:
     return WORKFLOW.read_text()
 
 
-def test_workflow_runs_trusted_base_code_and_never_checks_out_the_pr() -> None:
+def test_workflow_uses_pull_request_and_skips_pull_requests_from_forks() -> None:
     text = workflow_text()
-    assert "pull_request_target" in text
-    assert "github.event.pull_request.head" not in text
-    assert not re.search(r"^\s*ref:", text, re.MULTILINE)
+    # `pull_request_target` now always reads the workflow from the default branch,
+    # and it would give a write token to code from a fork: never use it here.
+    assert "pull_request_target" not in text
+    assert re.search(r"^\s+pull_request:", text, re.MULTILINE)
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in text
 
 
 def test_workflow_has_only_the_minimum_permissions() -> None:

@@ -3,14 +3,19 @@ name: repo-assistant
 # Posts ONE self-updating comment on each pull request: a summary of the changes and a
 # short comment-only review. It can only comment. It cannot merge, approve, push or delete.
 #
-# Safety: `pull_request_target` runs the workflow and the code from the BASE branch, and
-# this job never checks out or runs code from the pull request. It reads the pull request
-# only through the GitHub API. The only secret used is the built-in GITHUB_TOKEN.
+# Safety: this uses the plain `pull_request` event. GitHub runs the workflow file that is
+# in the pull request's own merge commit, and the token is read-only for pull requests
+# from forks. The job skips fork pull requests (see `if:` below), so it never runs fork
+# code with a token that can write. The only secret used is the built-in GITHUB_TOKEN.
+#
+# Why not the "_target" variant of this event: since November 2025 it always reads the
+# workflow from the default branch, so it would not run for pull requests into other
+# branches, and it gives a write token to code from forks.
 #
 # Switch it off: disable this workflow in the repository's Actions tab.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
@@ -24,6 +29,7 @@ concurrency:
 
 jobs:
   comment:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
