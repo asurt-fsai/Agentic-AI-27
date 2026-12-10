@@ -5,13 +5,40 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from fsai_agents.core.memory.models import DocumentChunk
-from fsai_agents.modules.rag_chatbot.retrieval import ScoredChunk
+from fsai_agents.modules.rag_chatbot.retrieval import ScoredChunk, tokenize
 
 WHITESPACE_RE = re.compile(r"\s+")
+INLINE_CITATION_RE = re.compile(r"\[(\d+)\]")
+SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
 def _normalize(text: str) -> str:
     return WHITESPACE_RE.sub(" ", text).strip().lower()
+
+
+def _best_supporting_span(chunk_text: str, query: str, max_span_chars: int) -> str:
+    """Pick the highest query-overlap verbatim substring inside chunk_text."""
+    compact = WHITESPACE_RE.sub(" ", chunk_text).strip()
+    if not query.strip():
+        return compact[:max_span_chars]
+
+    # Strip situating header line "[Title | Heading]\n" when searching body sentences.
+    body = chunk_text.split("\n", 1)[1] if "\n" in chunk_text else chunk_text
+    q_tokens = set(tokenize(query))
+    best_line = ""
+    best_overlap = -1.0
+    for segment in SENTENCE_SPLIT_RE.split(body):
+        cand = WHITESPACE_RE.sub(" ", segment).strip()
+        if len(cand) < 16:
+            continue
+        c_tokens = set(tokenize(cand))
+        overlap = len(q_tokens & c_tokens) / max(1, len(q_tokens))
+        if overlap > best_overlap:
+            best_overlap = overlap
+            best_line = cand
+    if best_line and best_overlap > 0.0:
+        return best_line[:max_span_chars]
+    return compact[:max_span_chars]
 
 
 @dataclass(frozen=True)
@@ -25,6 +52,8 @@ class CitationRecord:
     quoted_span: str
     clause_id: str = ""
     heading_path: str = ""
+    page_number: int | None = None
+    namespace: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -44,9 +73,24 @@ class CitationVerificationResult:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class ClaimVerificationResult:
+    """Outcome of RAG v2 claim-level inline [n] citation grounding check on LLM answers."""
+
+    passed: bool
+    cited_indices: list[int] = field(default_factory=list)
+    invalid_indices: list[int] = field(default_factory=list)
+    uncited_answer: bool = False
+    reason: str = "ok"
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 def build_citations_from_chunks(
     scored_chunks: list[ScoredChunk],
     *,
+    query: str = "",
     default_updated_at: str = "2026-11-26",
     max_span_chars: int = 180,
 ) -> list[CitationRecord]:
@@ -55,17 +99,20 @@ def build_citations_from_chunks(
     for item in scored_chunks:
         chunk = item.chunk
         meta = chunk.metadata
-        updated_at = str(meta.extra.get("updated_at") or default_updated_at)
-        snippet = WHITESPACE_RE.sub(" ", chunk.text).strip()[:max_span_chars]
+        updated_at = meta.updated_at or str(meta.extra.get("updated_at") or default_updated_at)
+        edition = meta.edition or "unversioned"
+        snippet = _best_supporting_span(chunk.text, query, max_span_chars)
         citations.append(
             CitationRecord(
                 source_id=meta.source_id,
                 file_path=meta.file_path,
-                edition=meta.edition,
+                edition=edition,
                 updated_at=updated_at,
                 quoted_span=snippet,
                 clause_id=meta.clause_id,
                 heading_path=meta.heading_path,
+                page_number=meta.page_number,
+                namespace=meta.namespace,
             )
         )
     return citations
@@ -87,10 +134,13 @@ def verify_citations(
     edition_warning: str | None = None
 
     chunks_by_source: dict[str, list[str]] = {}
+    rulebook_sources: set[str] = set()
     for chunk in retrieved_chunks:
         norm_text = _normalize(chunk.text)
         chunks_by_source.setdefault(chunk.metadata.source_id, []).append(norm_text)
         chunks_by_source.setdefault(chunk.metadata.file_path, []).append(norm_text)
+        if chunk.metadata.source_type == "rulebook":
+            rulebook_sources.add(chunk.metadata.source_id)
 
     for idx, cite in enumerate(citations):
         label = f"citation[{idx}]"
@@ -104,7 +154,13 @@ def verify_citations(
             missing_fields.append(f"{label}: missing quoted_span")
 
         ed_upper = cite.edition.upper()
-        if ed_upper and "FS2026" in ed_upper and current_rulebook_edition not in ed_upper:
+        is_rulebook = not rulebook_sources or cite.source_id in rulebook_sources
+        if (
+            is_rulebook
+            and ed_upper
+            and "FS2026" in ed_upper
+            and current_rulebook_edition not in ed_upper
+        ):
             prefix = f"Indexed rulebook edition is {cite.edition};"
             edition_warning = f"{prefix} {current_rulebook_edition} rules not yet indexed."
 
@@ -125,4 +181,40 @@ def verify_citations(
         missing_fields=missing_fields,
         ungrounded_spans=ungrounded_spans,
         edition_warning=edition_warning,
+    )
+
+
+def verify_answer_grounding(
+    answer_text: str,
+    citations: list[CitationRecord],
+    *,
+    require_inline_markers: bool = False,
+) -> ClaimVerificationResult:
+    """Verify inline [n] markers in generated answer reference real retrieved citations."""
+    raw_indices = [int(m) for m in INLINE_CITATION_RE.findall(answer_text)]
+    unique_indices = list(dict.fromkeys(raw_indices))
+    max_valid = len(citations)
+    invalid = [idx for idx in unique_indices if idx < 1 or idx > max_valid]
+    if invalid:
+        return ClaimVerificationResult(
+            passed=False,
+            cited_indices=unique_indices,
+            invalid_indices=invalid,
+            uncited_answer=False,
+            reason=f"answer references fabricated/out-of-range citation indices: {invalid}",
+        )
+    if require_inline_markers and not unique_indices:
+        return ClaimVerificationResult(
+            passed=False,
+            cited_indices=[],
+            invalid_indices=[],
+            uncited_answer=True,
+            reason="answer contains no inline [n] citations to verified sources",
+        )
+    return ClaimVerificationResult(
+        passed=True,
+        cited_indices=unique_indices,
+        invalid_indices=[],
+        uncited_answer=not bool(unique_indices),
+        reason="inline citations verified against retrieved sources",
     )

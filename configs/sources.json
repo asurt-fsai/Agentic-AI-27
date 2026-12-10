@@ -1,6 +1,6 @@
 {
-  "version": "1.0",
-  "description": "T19 source sensitivity & ACL manifest for FS-AI Agentic AI ingestion.",
+  "version": "1.1",
+  "description": "T19 source sensitivity & ACL manifest for FS-AI Agentic AI ingestion (RAG v2).",
   "sources": [
     {
       "source_id": "fs-ai-2026-rules-v1",
@@ -32,10 +32,18 @@
       "path": "data/repos/fsai_ros2_stack",
       "sensitivity": "local-only",
       "acl": "team-internal",
-      "namespace": "ns_ros2_stack",
+      "namespace": "ns_psi",
       "edition": "HEAD",
       "parser": "local",
-      "include_globs": ["README.md", "**/*.md", "**/*.py"]
+      "include_globs": [
+        "README.md",
+        "**/*.md",
+        "**/*.py",
+        "**/*.cpp",
+        "**/*.hpp",
+        "**/*.yaml",
+        "**/*.xml"
+      ]
     },
     {
       "source_id": "notion-read-only-export",
@@ -45,9 +53,9 @@
       "sensitivity": "local-only",
       "acl": "team-internal",
       "namespace": "ns_rules_ops",
-      "edition": "2026-11",
+      "edition": "2026-12",
       "parser": "local",
-      "include_globs": ["**/*.md"]
+      "include_globs": ["**/*.md", "**/*.pdf"]
     },
     {
       "source_id": "subteam-survey-responses",

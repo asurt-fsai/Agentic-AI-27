@@ -1,10 +1,33 @@
 from __future__ import annotations
 
+import importlib.util
 from pathlib import Path
 from typing import Protocol
 
 from fsai_agents.core.memory.models import SourceRecord
 from fsai_agents.core.policy.sensitivity import enforce_cloud_parser_policy
+
+_TEXT_EXTENSIONS = frozenset(
+    {
+        ".md",
+        ".markdown",
+        ".py",
+        ".txt",
+        ".cpp",
+        ".cc",
+        ".cxx",
+        ".hpp",
+        ".h",
+        ".yaml",
+        ".yml",
+        ".xml",
+        ".json",
+        ".msg",
+        ".srv",
+        ".action",
+        ".cmake",
+    }
+)
 
 
 class DocumentParser(Protocol):
@@ -14,10 +37,36 @@ class DocumentParser(Protocol):
 
 
 class LocalTextParser:
-    """Native UTF-8 reader for Markdown, Python, and plain-text files."""
+    """Native text reader with UTF-8/BOM/Latin-1 fallback for code, configs, and docs."""
 
     def parse(self, path: Path, source: SourceRecord) -> str:
-        return path.read_text(encoding="utf-8")
+        raw = path.read_bytes()
+        for encoding in ("utf-8", "utf-8-sig", "latin-1"):
+            try:
+                return raw.decode(encoding)
+            except UnicodeDecodeError:
+                continue
+        return raw.decode("utf-8", errors="replace")
+
+
+class PyPdfParser:
+    """Offline local PDF parser using pypdf with explicit page-offset markers."""
+
+    def parse(self, path: Path, source: SourceRecord) -> str:
+        try:
+            from pypdf import PdfReader
+        except ImportError as exc:
+            raise RuntimeError(
+                "pypdf is not installed. Install optional dependencies or use Docling."
+            ) from exc
+
+        reader = PdfReader(str(path))
+        pages: list[str] = []
+        for idx, page in enumerate(reader.pages, start=1):
+            text = (page.extract_text() or "").strip()
+            if text:
+                pages.append(f"<!-- page: {idx} -->\n{text}")
+        return "\n\n".join(pages)
 
 
 class DoclingParser:
@@ -56,12 +105,23 @@ class LlamaParseAdapter:
 
 
 def select_parser(path: Path, source: SourceRecord) -> DocumentParser:
-    """Select parser per T18 policy: Docling/local by default, LlamaParse only if api-ok."""
-    if path.suffix.lower() in {".md", ".markdown", ".py", ".txt"}:
+    """Select parser per ADR-001: local/Docling/PyPDF by default, LlamaParse only if api-ok."""
+    suffix = path.suffix.lower()
+    if suffix in _TEXT_EXTENSIONS or path.name == "CMakeLists.txt":
         return LocalTextParser()
     if source.parser == "llamaparse":
         enforce_cloud_parser_policy(source.sensitivity, source.source_id)
         return LlamaParseAdapter()
-    if source.parser == "docling" or path.suffix.lower() in {".pdf", ".docx"}:
+    if source.parser == "pypdf":
+        return PyPdfParser()
+    if source.parser == "docling":
+        return DoclingParser()
+    if suffix == ".pdf":
+        if importlib.util.find_spec("docling") is not None:
+            return DoclingParser()
+        if importlib.util.find_spec("pypdf") is not None:
+            return PyPdfParser()
+        return DoclingParser()
+    if suffix == ".docx":
         return DoclingParser()
     return LocalTextParser()
