@@ -1,0 +1,39 @@
+name: repo-assistant
+
+# Posts ONE self-updating comment on each pull request: a summary of the changes and a
+# short comment-only review. It can only comment. It cannot merge, approve, push or delete.
+#
+# Safety: `pull_request_target` runs the workflow and the code from the BASE branch, and
+# this job never checks out or runs code from the pull request. It reads the pull request
+# only through the GitHub API. The only secret used is the built-in GITHUB_TOKEN.
+#
+# Switch it off: disable this workflow in the repository's Actions tab.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: repo-assistant-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install .
+      - name: Post or update the assistant comment
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -m fsai_agents.modules.github_automation.action_runner
