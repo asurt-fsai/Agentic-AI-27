@@ -10,6 +10,8 @@ services:
     command: ["python", "-m", "fsai_agents.modules.github_automation.service"]
     env_file:
       - ./.env
+      - path: ./github-assistant/.env
+        required: false
     environment:
       DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@app-postgres:5432/${APP_DB_NAME}
       GITHUB_APP_ID: ${GITHUB_APP_ID:?set in deploy/.env}
@@ -20,9 +22,14 @@ services:
       GITHUB_REPO_NAME: ${GITHUB_REPO_NAME:-Agentic-AI-27}
       PORT: "8080"
     ports:
-      - "127.0.0.1:8080:8080"   # put a tunnel or reverse proxy in front; expose only /webhook
+      - "127.0.0.1:${GITHUB_ASSISTANT_HOST_PORT:-8080}:8080"
     volumes:
-      - ${GITHUB_APP_PEM_HOST_PATH:?set in deploy/.env}:/run/secrets/github_app.pem:ro
+      - type: bind
+        source: ${GITHUB_APP_PEM_HOST_PATH:?set in deploy/.env}
+        target: /run/secrets/github_app.pem
+        read_only: true
+        bind:
+          create_host_path: false
     read_only: true
     tmpfs:
       - /tmp

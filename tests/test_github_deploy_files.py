@@ -36,15 +36,17 @@ def test_paths_are_relative_to_the_base_compose_file() -> None:
     assert "context: .." in COMPOSE
     assert "context: ../.." not in COMPOSE
     assert "env_file:\n      - ./.env" in COMPOSE
+    assert "- path: ./github-assistant/.env\n        required: false" in COMPOSE
     assert "deploy.env" not in COMPOSE
     assert (ROOT / "deploy" / ".env.example").exists()
 
 
 def test_the_port_is_only_open_on_this_machine_and_hardening_is_kept() -> None:
-    assert '"127.0.0.1:8080:8080"' in COMPOSE
+    assert '"127.0.0.1:${GITHUB_ASSISTANT_HOST_PORT:-8080}:8080"' in COMPOSE
     assert "read_only: true" in COMPOSE
     assert "no-new-privileges:true" in COMPOSE
     assert "/healthz" in COMPOSE
+    assert "create_host_path: false" in COMPOSE
 
 
 def test_the_assistant_waits_for_its_checkpoint_database() -> None:

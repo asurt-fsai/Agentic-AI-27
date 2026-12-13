@@ -171,6 +171,7 @@ class GitHubSwarmGraph:
         self,
         *,
         model: ModelClient | None = None,
+        summary_model: ModelClient | None = None,
         transport: PRCommentTransport | None = None,
         policies: dict[str, Policy] | None = None,
     ) -> None:
@@ -184,7 +185,7 @@ class GitHubSwarmGraph:
         self._reviewer = CommentOnlyPRReviewer(policy=self._policies["pr_reviewer"])
         self._summary_agent = PRSummaryAgent(
             policy=self._policies["pr_summary"],
-            model=model,
+            model=summary_model if summary_model is not None else model,
             transport=transport,
         )
         workflow = StateGraph(PullRequestState)

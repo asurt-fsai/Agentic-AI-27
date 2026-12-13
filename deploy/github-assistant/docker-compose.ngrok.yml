@@ -1,0 +1,24 @@
+# Add after docker-compose.yml and github-assistant/docker-compose.yml.
+services:
+  github-webhook-tunnel:
+    image: ngrok/ngrok:3.39.13-alpine
+    command:
+      - http
+      - http://github-assistant:8080
+      - --url=https://
+      - --inspect=false
+      - --log=stdout
+      - --traffic-policy-file=/etc/ngrok/github-webhook.yml
+    env_file:
+      - ./github-assistant/.ngrok.env
+    volumes:
+      - type: bind
+        source: ./github-assistant/ngrok-traffic-policy.yml
+        target: /etc/ngrok/github-webhook.yml
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      github-assistant:
+        condition: service_healthy
+    restart: unless-stopped

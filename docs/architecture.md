@@ -7,13 +7,16 @@ idempotency key tied to the action. Each run has an audit trail and checkpointed
 
 ## GitHub
 
-The GitHub App accepts signed pull request and push events for its configured repository.
+The GitHub App accepts signed pull request and push events for an allowlist of repositories.
+Each route matches a GitHub installation and receives a repository-scoped access token.
 PostgreSQL checkpoints preserve prepared actions and their outcomes. Redelivering an event
 reuses its run. The GitHub Actions adapter uses the same pull request workflow with
 in-memory checkpoints for the lifetime of the job.
 
 The pull request graph runs deterministic branch and commit checks, then delegates the
 review, summary, and changelog draft. The supervisor authorizes the resulting comment.
+The GitHub App can enrich opted-in repositories with a Gemini technical overview from
+filtered PR metadata when its runtime has `GEMINI_API_KEY` configured.
 The GitHub executor rechecks the PR's head SHA and open status before updating the marked
 comment. The App evaluates branch pushes through a read-only rules action. Scheduled
 stale-branch reporting continues through the existing Actions workflow.

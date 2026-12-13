@@ -70,6 +70,7 @@ class TestGitHubAppDeploy(unittest.TestCase):
         manager = GitHubAppTokenManager(
             app_id="12345",
             installation_id="999",
+            repository_id=51,
             jwt_signer=lambda app_id, ts: f"jwt-{app_id}-{int(ts.timestamp())}",
             transport=transport,
             clock=lambda: current_time[0],
@@ -88,6 +89,29 @@ class TestGitHubAppDeploy(unittest.TestCase):
         tok2 = manager.get_token()
         self.assertEqual(tok2.token, "ghs_refreshed_token")
         self.assertEqual(len(transport.calls), 2)
+        for call in transport.calls:
+            self.assertEqual(call["payload"]["repository_ids"], [51])
+
+    def test_token_manager_rejects_a_token_for_a_different_repository(self) -> None:
+        now = datetime(2026, 12, 9, 5, 0, 0, tzinfo=timezone.utc)
+        transport = _FakeHttpTransport([
+            {
+                "token": "ghs_wrong_repository",
+                "expires_at": (now + timedelta(minutes=30)).isoformat(),
+                "permissions": dict(ALLOWED_APP_PERMISSIONS),
+                "repositories": [{"id": 52}],
+            }
+        ])
+        manager = GitHubAppTokenManager(
+            app_id="12345",
+            installation_id="999",
+            repository_id=51,
+            jwt_signer=lambda *_: "jwt",
+            transport=transport,
+            clock=lambda: now,
+        )
+        with self.assertRaisesRegex(PermissionError, "outside the requested repository"):
+            manager.get_token()
 
     def test_token_manager_rejects_elevated_token_response(self) -> None:
         now = datetime(2026, 12, 9, 5, 0, 0, tzinfo=timezone.utc)

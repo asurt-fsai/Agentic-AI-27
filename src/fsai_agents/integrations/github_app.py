@@ -128,6 +128,7 @@ class GitHubAppTokenManager:
         app_id: str,
         installation_id: str,
         jwt_signer: Callable[[str, datetime], str],
+        repository_id: int | None = None,
         transport: HttpTransport | None = None,
         api_base_url: str = "https://api.github.com",
         clock: Callable[[], datetime] | None = None,
@@ -135,6 +136,7 @@ class GitHubAppTokenManager:
     ) -> None:
         self._app_id = app_id
         self._installation_id = installation_id
+        self._repository_id = repository_id
         self._jwt_signer = jwt_signer
         self._transport = transport or UrllibHttpTransport()
         self._api_base_url = api_base_url.rstrip("/")
@@ -158,14 +160,26 @@ class GitHubAppTokenManager:
             "Content-Type": "application/json",
             "X-GitHub-Api-Version": "2022-11-28",
         }
+        payload: dict[str, Any] = {"permissions": dict(ALLOWED_APP_PERMISSIONS)}
+        if self._repository_id is not None:
+            payload["repository_ids"] = [self._repository_id]
         response = self._transport.request_json(
             "POST",
             url,
             headers=headers,
-            payload={"permissions": dict(ALLOWED_APP_PERMISSIONS)},
+            payload=payload,
         )
         perms = response.get("permissions", {})
         validate_app_permissions(perms)
+        repositories = response.get("repositories")
+        if self._repository_id is not None and repositories is not None:
+            if (
+                not isinstance(repositories, list)
+                or len(repositories) != 1
+                or not isinstance(repositories[0], dict)
+                or repositories[0].get("id") != self._repository_id
+            ):
+                raise PermissionError("GitHub returned a token outside the requested repository.")
 
         token_str = str(response["token"])
         expires_at = _parse_iso_utc(str(response["expires_at"]))

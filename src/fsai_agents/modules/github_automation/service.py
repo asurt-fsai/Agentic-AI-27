@@ -8,12 +8,15 @@ import json
 import logging
 import os
 import queue
+import re
 import sys
 import threading
 import urllib.error
 from collections import OrderedDict
+from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 from functools import partial
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
@@ -31,10 +34,15 @@ from fsai_agents.integrations.github_app import (
     GitHubAppTokenManager,
     make_jwt_signer,
 )
+from fsai_agents.modules.github_automation.git_helper import ModelClient
 from fsai_agents.modules.github_automation.graph import GitHubSwarmGraph
 from fsai_agents.modules.github_automation.pr_summary_agent import (
     ChangedFile,
     PullRequestContext,
+)
+from fsai_agents.modules.github_automation.repository_config import (
+    RepositoryRoute,
+    load_repository_routes,
 )
 
 log = logging.getLogger("github_assistant")
@@ -51,8 +59,6 @@ REQUIRED_ENV = (
     "GITHUB_APP_INSTALLATION_ID",
     "GITHUB_APP_PRIVATE_KEY_PATH",
     "GITHUB_WEBHOOK_SECRET",
-    "GITHUB_REPO_OWNER",
-    "GITHUB_REPO_NAME",
     "DATABASE_URL",
 )
 
@@ -80,6 +86,17 @@ class PushRef:
     delivery_id: str = ""
 
 
+@dataclass(frozen=True)
+class RepositoryEvent:
+    route: RepositoryRoute
+    repository_id: int
+    ref: PullRequestRef | PushRef
+
+    @property
+    def delivery_id(self) -> str:
+        return self.ref.delivery_id
+
+
 def verify_signature(secret: bytes, body: bytes, header: str | None) -> bool:
     """Check GitHub's `X-Hub-Signature-256` header in constant time."""
     if not secret or not header or not header.startswith("sha256="):
@@ -88,13 +105,19 @@ def verify_signature(secret: bytes, body: bytes, header: str | None) -> bool:
     return hmac.compare_digest(expected, header)
 
 
+def _repository_name(payload: dict[str, Any]) -> str:
+    repository = payload.get("repository")
+    name = repository.get("full_name") if isinstance(repository, dict) else None
+    return name.lower() if isinstance(name, str) else ""
+
+
 def parse_pull_request_event(
     event: str, payload: dict[str, Any], expected_repo: str
 ) -> PullRequestRef | None:
     """Return a reference for the events we act on, otherwise None."""
     if event != "pull_request" or payload.get("action") not in HANDLED_ACTIONS:
         return None
-    if payload.get("repository", {}).get("full_name") != expected_repo:
+    if _repository_name(payload) != expected_repo.lower():
         return None
     pr = payload.get("pull_request")
     if not isinstance(pr, dict) or pr.get("draft"):
@@ -114,8 +137,7 @@ def parse_pull_request_event(
 
 
 def parse_push_event(payload: dict[str, Any], expected_repo: str) -> PushRef | None:
-    repository = payload.get("repository")
-    if not isinstance(repository, dict) or repository.get("full_name") != expected_repo:
+    if _repository_name(payload) != expected_repo.lower():
         return None
     ref, head_sha = payload.get("ref"), payload.get("after")
     commits = payload.get("commits")
@@ -279,6 +301,51 @@ class AssistantService:
         )
 
 
+def build_repository_service(
+    event: RepositoryEvent,
+    *,
+    app_id: str,
+    jwt_signer: Callable[[str, datetime], str],
+    summary_model: ModelClient | None = None,
+    api_base_url: str = "https://api.github.com",
+    checkpointer_factory=get_checkpointer,
+) -> AssistantService:
+    route = event.route
+    owner, repo = route.slug.split("/", 1)
+    client_options = {"owner": owner, "repo": repo, "api_base_url": api_base_url}
+    manager = GitHubAppTokenManager(
+        app_id=app_id,
+        installation_id=str(route.installation_id),
+        repository_id=event.repository_id,
+        jwt_signer=jwt_signer,
+        api_base_url=api_base_url,
+    )
+    comments = GitHubAppCommentClient(token_manager=manager, **client_options)
+    reader = GitHubAppReadClient(token_manager=manager, **client_options)
+    swarm = GitHubSwarmGraph(
+        transport=MarkerCommentTransport(comments),
+        summary_model=summary_model if route.gemini_enabled else None,
+    )
+    return AssistantService(
+        swarm, reader, repository=route.slug, checkpointer_factory=checkpointer_factory
+    )
+
+
+class RepositoryDispatcher:
+    """Keep one scoped service per repository in the webhook worker."""
+
+    def __init__(self, build_service: Callable[[RepositoryEvent], AssistantService]) -> None:
+        self._build_service = build_service
+        self._services: dict[RepositoryRoute, tuple[int, AssistantService]] = {}
+
+    def handle(self, event: RepositoryEvent) -> RunStatus:
+        cached = self._services.get(event.route)
+        if cached is None or cached[0] != event.repository_id:
+            cached = (event.repository_id, self._build_service(event))
+            self._services[event.route] = cached
+        return cached[1].handle(event.ref)
+
+
 def _error_detail(exc: urllib.error.HTTPError) -> str:
     """Return the first part of GitHub's explanation; it holds no secrets."""
     try:
@@ -297,6 +364,7 @@ class Worker:
 
     def process_one(self, timeout: float | None = None) -> bool:
         ref = self._jobs.get(timeout=timeout)
+        target = ref.route.slug if isinstance(ref, RepositoryEvent) else getattr(ref, "number", ref)
         try:
             result = self._service.handle(ref)
             if isinstance(result, RunStatus) and result.state != "completed":
@@ -304,15 +372,15 @@ class Worker:
                 return False
         except urllib.error.HTTPError as exc:
             log.error(
-                "GitHub refused a request for pull request %s: %s %s at %s: %s",
-                getattr(ref, "number", ref),
+                "GitHub refused a request for %s: %s %s at %s: %s",
+                target,
                 exc.code,
                 exc.reason,
                 exc.url,
                 _error_detail(exc),
             )
         except Exception:  # noqa: BLE001 - a bad PR must not stop the service
-            log.exception("failed to handle pull request %s", getattr(ref, "number", ref))
+            log.exception("failed to handle GitHub event for %s", target)
         else:
             return True
         if self._on_failure is not None:
@@ -325,14 +393,35 @@ class Worker:
 
 
 class WebhookApp:
-    """State shared by the HTTP handler: the secret, the repo, the queue, and seen deliveries."""
+    """Validate webhook targets against configured repository installations."""
 
-    def __init__(self, secret: bytes, expected_repo: str) -> None:
+    def __init__(self, secret: bytes, repositories: Mapping[str, RepositoryRoute]) -> None:
         self.secret = secret
-        self.expected_repo = expected_repo
-        self.jobs: queue.Queue[PullRequestRef | PushRef] = queue.Queue()
+        self._repositories = dict(repositories)
+        self.jobs: queue.Queue[RepositoryEvent] = queue.Queue()
         self._seen: OrderedDict[str, None] = OrderedDict()
         self._lock = threading.Lock()
+
+    def route_event(
+        self, event: str, payload: dict[str, Any], delivery: str
+    ) -> RepositoryEvent | None:
+        route = self._repositories.get(_repository_name(payload))
+        if route is None:
+            return None
+        repository_id = payload["repository"].get("id")
+        installation = payload.get("installation")
+        installation_id = installation.get("id") if isinstance(installation, dict) else None
+        if type(repository_id) is not int or repository_id < 1:
+            return None
+        if type(installation_id) is not int or installation_id != route.installation_id:
+            return None
+        if event == "push":
+            ref = parse_push_event(payload, route.slug)
+        else:
+            ref = parse_pull_request_event(event, payload, route.slug)
+        if ref is None:
+            return None
+        return RepositoryEvent(route, repository_id, replace(ref, delivery_id=delivery))
 
     def first_time(self, delivery: str) -> bool:
         if not delivery:
@@ -390,18 +479,15 @@ def make_server(app: WebhookApp, host: str, port: int) -> HTTPServer:
             if not isinstance(payload, dict):
                 self._reply(400, "bad json")
                 return
-            if event == "push":
-                ref = parse_push_event(payload, app.expected_repo)
-            else:
-                ref = parse_pull_request_event(event, payload, app.expected_repo)
-            if ref is None:
+            delivery = self.headers.get("X-GitHub-Delivery", "")
+            routed = app.route_event(event, payload, delivery)
+            if routed is None:
                 self._reply(200, "ignored")
                 return
-            delivery = self.headers.get("X-GitHub-Delivery", "")
             if not app.first_time(delivery):
                 self._reply(200, "duplicate")
                 return
-            app.jobs.put(replace(ref, delivery_id=delivery))
+            app.jobs.put(routed)
             self._reply(202, "queued")
 
         def log_message(self, *args: Any) -> None:
@@ -416,26 +502,53 @@ def main() -> int:
     if missing:
         print(f"Missing environment variables: {', '.join(missing)}", file=sys.stderr)
         return 2
-    owner = os.environ["GITHUB_REPO_OWNER"]
-    repo = os.environ["GITHUB_REPO_NAME"]
-    pem = Path(os.environ["GITHUB_APP_PRIVATE_KEY_PATH"]).read_text()
-    manager = GitHubAppTokenManager(
-        app_id=os.environ["GITHUB_APP_ID"],
-        installation_id=os.environ["GITHUB_APP_INSTALLATION_ID"],
-        jwt_signer=make_jwt_signer(pem),
+    invalid_ids = [
+        name
+        for name in ("GITHUB_APP_ID", "GITHUB_APP_INSTALLATION_ID")
+        if not re.fullmatch(r"[1-9][0-9]*", os.environ[name])
+    ]
+    if invalid_ids:
+        print(f"Use numeric GitHub IDs for {', '.join(invalid_ids)}.", file=sys.stderr)
+        return 2
+    try:
+        routes = load_repository_routes(os.environ)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    try:
+        pem = Path(os.environ["GITHUB_APP_PRIVATE_KEY_PATH"]).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        print(
+            "Cannot read the GitHub App private key. Point GITHUB_APP_PEM_HOST_PATH "
+            "in deploy/.env to the downloaded .pem file.",
+            file=sys.stderr,
+        )
+        return 2
+    summary_model = None
+    gemini_repos = [route.slug for route in routes.values() if route.gemini_enabled]
+    if gemini_repos and os.environ.get("GEMINI_API_KEY", "").strip():
+        from fsai_agents.core.llm.models import get_model
+
+        summary_model = get_model("gemini")
+        log.info("Gemini technical overviews enabled for %s", ", ".join(gemini_repos))
+    service = RepositoryDispatcher(
+        partial(
+            build_repository_service,
+            app_id=os.environ["GITHUB_APP_ID"],
+            jwt_signer=make_jwt_signer(pem),
+            summary_model=summary_model,
+        )
     )
-    comments = GitHubAppCommentClient(token_manager=manager, owner=owner, repo=repo)
-    reader = GitHubAppReadClient(token_manager=manager, owner=owner, repo=repo)
-    swarm = GitHubSwarmGraph(transport=MarkerCommentTransport(comments))
-    app = WebhookApp(os.environ["GITHUB_WEBHOOK_SECRET"].encode(), f"{owner}/{repo}")
-    service = AssistantService(
-        swarm, reader, repository=f"{owner}/{repo}", checkpointer_factory=get_checkpointer
-    )
+    app = WebhookApp(os.environ["GITHUB_WEBHOOK_SECRET"].encode(), routes)
     worker = Worker(service, app.jobs, on_failure=app.allow_redelivery)
     threading.Thread(target=worker.run_forever, daemon=True).start()
     port = int(os.environ.get("PORT", "8080"))
     server = make_server(app, "0.0.0.0", port)  # noqa: S104 - runs inside a container
-    log.info("repository assistant listening on port %s for %s/%s", port, owner, repo)
+    log.info(
+        "repository assistant listening on port %s for %s",
+        port,
+        ", ".join(route.slug for route in routes.values()),
+    )
     server.serve_forever()
     return 0
 
