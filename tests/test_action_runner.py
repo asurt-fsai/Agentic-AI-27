@@ -17,6 +17,9 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "repo
 
 
 class FakeReader:
+    def get_pull_request(self, number: int) -> dict[str, Any]:
+        return {"state": "open", "head": {"sha": "abc"}}
+
     def list_pr_files(self, number: int, per_page: int = 100) -> list[dict[str, Any]]:
         return [{"filename": "src/tool.py", "additions": 5, "deletions": 1, "status": "modified"}]
 
@@ -73,6 +76,7 @@ def test_an_opened_pr_gets_one_marked_comment_with_summary_and_review(tmp_path: 
     assert marker in body
     assert "PR Summary" in body
     assert "Review (comment-only)" in body
+    assert "Changelog Draft" in body
 
 
 def test_other_actions_are_ignored(tmp_path: Path) -> None:

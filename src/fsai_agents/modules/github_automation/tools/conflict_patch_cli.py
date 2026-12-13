@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import nullcontext
+from functools import partial
+from getpass import getuser
 from pathlib import Path
+from uuid import uuid4
 
-from fsai_agents.modules.github_automation.conflict_patch_agent import MergeConflictPatchAgent
+from langgraph.checkpoint.memory import InMemorySaver
+
+from fsai_agents.core.policy.autonomy import Action, ActionKind
+from fsai_agents.modules.github_automation.graph import GitHubSwarmGraph
 from fsai_agents.modules.github_automation.tools.git_reader import (
     GitReadError,
     read_conflicted_files,
@@ -29,11 +36,24 @@ def main(argv: Sequence[str] | None = None, repo: Path | None = None) -> int:
     if not files:
         print("No merge conflicts found.")
         return 0
-    agent = MergeConflictPatchAgent()
+    orchestrator = GitHubSwarmGraph().build_orchestrator(
+        checkpointer_factory=partial(nullcontext, InMemorySaver())
+    )
     for name, text in sorted(files.items()):
-        draft = agent.propose_resolution(name, text)
-        print(f"## {name}: {draft.status}\n")
-        print(draft.markdown)
+        result = orchestrator.start(
+            run_id=f"github:conflict:{uuid4()}",
+            agent="conflict_patch",
+            task="github.conflict_draft",
+            requester=getuser(),
+            action=Action(
+                "github.draft_conflict_patch",
+                ActionKind.DRAFT,
+                params={"file_path": name, "content": text},
+            ),
+        )
+        draft = result.results[0]["result"]
+        print(f"## {name}: {draft['status']}\n")
+        print(draft["markdown"])
         print()
     print(FOOTER)
     return 0

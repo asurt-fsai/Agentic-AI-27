@@ -243,7 +243,7 @@ class GitHubAppCommentClient:
 
 
 class GitHubAppReadClient:
-    """Read-only GitHub client for pull request files and commits (GET requests only)."""
+    """Read-only GitHub client for pull request metadata, files, and commits."""
 
     def __init__(
         self,
@@ -279,6 +279,12 @@ class GitHubAppReadClient:
     def list_pr_files(self, pr_number: int, per_page: int = 100) -> list[dict[str, Any]]:
         """Return the changed files of a pull request (up to 30 pages)."""
         return self._get_pages(f"/pulls/{pr_number}/files", per_page, MAX_FILE_PAGES)
+
+    def get_pull_request(self, pr_number: int) -> dict[str, Any]:
+        token = self._token_manager.get_token()
+        validate_app_permissions(token.permissions)
+        url = f"{self._api_base_url}/repos/{self._owner}/{self._repo}/pulls/{pr_number}"
+        return self._transport.request_json("GET", url, _api_headers(token.token))
 
     def list_pr_commits(self, pr_number: int, per_page: int = 100) -> list[dict[str, Any]]:
         """Return the commits of a pull request (up to 10 pages)."""

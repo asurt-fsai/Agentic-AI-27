@@ -37,12 +37,14 @@ class TestModuleInventory(unittest.TestCase):
         self.assertGreaterEqual(report.total_modules, 24)
         gaps = modules_without_documents(report)
         gap_ids = {entry.spec.module_id for entry in gaps}
-        self.assertIn("docs_architecture", gap_ids)
+        self.assertNotIn("docs_architecture", gap_ids)
         self.assertIn("rag_chatbot", gap_ids)
 
         md = render_gap_report_markdown(report)
         self.assertIn("## Modules With No Substantive Documentation", md)
-        self.assertIn("`docs/architecture.md`", md)
+        gaps_section, inventory_section = md.split("## Full Inventory", 1)
+        self.assertNotIn("`docs/architecture.md`", gaps_section)
+        self.assertIn("`docs/architecture.md`", inventory_section)
 
     def test_evaluate_inventory_in_temp_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

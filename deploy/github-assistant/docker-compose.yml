@@ -11,6 +11,7 @@ services:
     env_file:
       - ./.env
     environment:
+      DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@app-postgres:5432/${APP_DB_NAME}
       GITHUB_APP_ID: ${GITHUB_APP_ID:?set in deploy/.env}
       GITHUB_APP_INSTALLATION_ID: ${GITHUB_APP_INSTALLATION_ID:?set in deploy/.env}
       GITHUB_APP_PRIVATE_KEY_PATH: /run/secrets/github_app.pem
@@ -33,4 +34,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+    depends_on:
+      app-postgres:
+        condition: service_healthy
     restart: unless-stopped

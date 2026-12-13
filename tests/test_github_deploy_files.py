@@ -47,13 +47,14 @@ def test_the_port_is_only_open_on_this_machine_and_hardening_is_kept() -> None:
     assert "/healthz" in COMPOSE
 
 
-def test_the_assistant_does_not_wait_for_services_it_does_not_use() -> None:
-    assert "depends_on" not in COMPOSE
-    assert "DATABASE_URL" not in COMPOSE
+def test_the_assistant_waits_for_its_checkpoint_database() -> None:
+    assert "DATABASE_URL:" in COMPOSE
+    assert "depends_on:\n      app-postgres:\n        condition: service_healthy" in COMPOSE
+    assert "qdrant:" not in COMPOSE
 
 
-def test_the_manifest_sends_pull_request_events_to_the_webhook() -> None:
-    assert MANIFEST["default_events"] == ["pull_request"]
+def test_the_manifest_sends_pull_request_and_push_events_to_the_webhook() -> None:
+    assert set(MANIFEST["default_events"]) == {"pull_request", "push"}
     assert MANIFEST["hook_attributes"]["url"].endswith("/webhook")
     assert MANIFEST["url"].startswith("https://github.com/")
     validate_app_permissions(MANIFEST["default_permissions"])

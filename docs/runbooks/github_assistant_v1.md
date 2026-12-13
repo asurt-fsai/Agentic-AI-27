@@ -14,7 +14,7 @@
    - `pull_requests: write` (GitHub requires this, together with `issues: write`, to post a comment on a pull request; confirmed on the live API in the trial. It could also merge or approve, so the code has no such function and a test keeps it that way)
    - `issues: write` (the same comment endpoint)
    - **Verify explicitly:** `contents` is NOT `write`, `administration` is NOT granted, `workflows` is NOT granted.
-   - Subscribe to the **`pull_request`** event only. Set the webhook URL to `https://<your-host>/webhook` and choose a long random **webhook secret** (the same value goes into `GITHUB_WEBHOOK_SECRET` below).
+   - Subscribe to **`pull_request`** and **`push`**. Set the webhook URL to `https://<your-host>/webhook` and choose a long random **webhook secret** (the same value goes into `GITHUB_WEBHOOK_SECRET` below).
    - The service listens on `127.0.0.1:8080` only. Put a tunnel or reverse proxy in front of it that exposes **only `/webhook`**.
 3. GitHub App private key (`.pem`) stored outside Git (never committed) and referenced via `GITHUB_APP_PEM_HOST_PATH` in `deploy/.env`.
 
@@ -30,6 +30,10 @@ GITHUB_WEBHOOK_SECRET=<the webhook secret you set on the GitHub App>
 GITHUB_REPO_OWNER=asurt-fsai
 GITHUB_REPO_NAME=Agentic-AI-27
 ```
+
+The Compose overlay supplies `DATABASE_URL` from `APP_DB_USER`, `APP_DB_PASSWORD`,
+and `APP_DB_NAME` and waits for `app-postgres`. For a service launched directly from
+Python, set `DATABASE_URL` to the checkpoint database before starting it.
 
 **Also fill in the base stack secrets.** `docker compose` reads both compose files completely, so these must be non-empty in `deploy/.env` even though the assistant does not use them: `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD`, `REDIS_AUTH`, `MINIO_ROOT_PASSWORD`, `NEXTAUTH_SECRET`, `SALT`, `ENCRYPTION_KEY` and `APP_DB_PASSWORD`. Generate each with `openssl rand -hex 32`. If one is empty, the start command stops with `required variable ... is missing a value` (found in the Docker test on 9 December 2026).
 
@@ -83,7 +87,7 @@ If the assistant posts noisy comments, hits unexpected errors, or fails verifica
    docker compose -f deploy/docker-compose.yml -f deploy/github-assistant/docker-compose.yml up -d --build github-assistant
    ```
 4. **Post-Incident Audit:**
-   - Read `docker compose logs github-assistant` and the App's Recent Deliveries in GitHub before re-enabling. The service keeps no database state; the only thing it ever writes is one marked comment per pull request.
+   - Read `docker compose logs github-assistant` and the App's Recent Deliveries before re-enabling. The service stores action checkpoints and audit records in `app-postgres`. Its GitHub writes are limited to one marked comment per pull request. Redeliver an interrupted event from Recent Deliveries to resume its saved run.
 
 ---
 

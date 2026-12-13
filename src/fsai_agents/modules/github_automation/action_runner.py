@@ -79,7 +79,7 @@ def run(
         comments = comments or GitHubAppCommentClient(token_manager=manager, owner=owner, repo=repo)
     swarm = GitHubSwarmGraph(transport=MarkerCommentTransport(comments))
     try:
-        AssistantService(swarm, reader).handle(ref)
+        result = AssistantService(swarm, reader, repository=f"{owner}/{repo}").handle(ref)
     except urllib.error.HTTPError as exc:
         print(
             f"GitHub refused a request for pull request {ref.number}: "
@@ -87,6 +87,12 @@ def run(
             file=sys.stderr,
         )
         return 1
+    if result.state != "completed":
+        print(f"PR assistant run {result.run_id} is {result.state}.", file=sys.stderr)
+        return 1
+    if result.results[0]["result"].get("skipped"):
+        print(f"PR #{ref.number} changed or is no longer open for review. No comment posted.")
+        return 0
     print(f"Posted or updated the assistant comment on pull request #{ref.number}.")
     return 0
 

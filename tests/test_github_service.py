@@ -10,14 +10,19 @@ import socket
 import threading
 import urllib.error
 import urllib.request
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
 import jwt
+import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from langgraph.checkpoint.memory import InMemorySaver
 
+from fsai_agents.core.orchestrator import PolicyViolation
+from fsai_agents.core.policy.autonomy import Action, ActionKind
 from fsai_agents.integrations.github_app import (
     ALLOWED_APP_PERMISSIONS,
     GitHubAppCommentClient,
@@ -176,6 +181,8 @@ class FakeGitHub(BaseHTTPRequestHandler):
         elif path.endswith("/pulls/5/commits"):
             page = self.path.split("page=")[-1]
             self._send(200, [{"commit": {"message": "feat: add a"}}] if page == "1" else [])
+        elif path.endswith("/pulls/5"):
+            self._send(200, {"state": "open", "head": {"sha": "abc123"}})
         elif method == "GET" and path.endswith("/issues/5/comments"):
             self._send(200, FakeGitHub.existing_comments)
         elif method == "POST" and path.endswith("/issues/5/comments"):
@@ -306,6 +313,9 @@ def test_upsert_updates_the_existing_marker_comment() -> None:
 
 
 class FakeReader:
+    def get_pull_request(self, number: int) -> dict[str, Any]:
+        return {"state": "open", "head": {"sha": "abc123"}}
+
     def list_pr_files(self, number: int, per_page: int = 100) -> list[dict[str, Any]]:
         return [{"filename": "src/a.py", "additions": 3, "deletions": 1, "status": "modified"}]
 
@@ -331,7 +341,66 @@ def test_service_posts_one_summary_with_the_marker_for_a_pull_request() -> None:
     number, body = transport.posted[0]
     assert number == 5
     assert "src/a.py" in body
-    assert result.summary.posted is True
+    assert result.state == "completed"
+    assert result.results[0]["result"]["comment_id"] == 1
+    assert [event["event"] for event in result.audit] == ["policy_check", "executed"]
+    assert service.handle(ref) == result
+    assert len(transport.posted) == 1
+
+
+def test_redelivery_reuses_a_prepared_comment_and_rechecks_current_head() -> None:
+    saver = InMemorySaver()
+
+    def checkpoint():
+        return nullcontext(saver)
+
+    class TemporaryFailure(RecordingTransport):
+        def post_pr_comment(self, pr_number: int, body: str) -> dict[str, Any]:
+            raise TimeoutError("temporary comment failure")
+
+    class ChangedHead(FakeReader):
+        def list_pr_files(self, number: int, per_page: int = 100) -> list[dict[str, Any]]:
+            pytest.fail("redelivery must reuse the previously prepared action")
+
+        def get_pull_request(self, number: int) -> dict[str, Any]:
+            return {"state": "open", "head": {"sha": "newer"}}
+
+    first = AssistantService(
+        GitHubSwarmGraph(transport=TemporaryFailure()),
+        FakeReader(),
+        checkpointer_factory=checkpoint,
+    )
+    ref = parse_pull_request_event("pull_request", pr_payload(), REPO)
+    with pytest.raises(TimeoutError, match="temporary comment failure"):
+        first.handle(ref)
+
+    transport = RecordingTransport()
+    restarted = AssistantService(
+        GitHubSwarmGraph(transport=transport), ChangedHead(), checkpointer_factory=checkpoint
+    )
+    result = restarted.handle(ref)
+    assert result.state == "completed"
+    assert result.results[0]["result"]["skipped"] == "stale_pull_request"
+    assert transport.posted == []
+
+
+def test_the_comment_executor_requires_a_write_action() -> None:
+    transport = RecordingTransport()
+    saver = InMemorySaver()
+    swarm = GitHubSwarmGraph(transport=transport)
+    orchestrator = swarm.build_orchestrator(checkpointer_factory=lambda: nullcontext(saver))
+    action = Action(
+        "github.comment", ActionKind.READ, "pr#5", {"pr_number": 5, "markdown": "Summary"}
+    )
+    with pytest.raises(PolicyViolation, match="must be a write"):
+        orchestrator.start(
+            run_id="invalid-comment-kind",
+            agent="pr_summary",
+            task="test",
+            requester="tester",
+            action=action,
+        )
+    assert transport.posted == []
 
 
 def test_marker_transport_puts_the_marker_first_and_upserts() -> None:
@@ -446,6 +515,28 @@ def test_signed_pull_request_event_is_queued_once() -> None:
         assert post(f"{url}/webhook", body, headers(body)) == 200
         assert app.jobs.qsize() == 1
         assert app.jobs.get_nowait().number == 5
+
+
+def test_signed_push_routes_to_read_only_repository_checks() -> None:
+    payload = {
+        "repository": {"full_name": REPO},
+        "ref": "refs/heads/feature/push",
+        "after": "abc123",
+        "sender": {"login": "amir"},
+        "commits": [{"message": "broken title"}],
+    }
+    body = json.dumps(payload).encode()
+    with FrontDoor() as (url, app):
+        assert post(f"{url}/webhook", body, headers(body, "push")) == 202
+        event = app.jobs.get_nowait()
+    transport = RecordingTransport()
+    service = AssistantService(GitHubSwarmGraph(transport=transport), FakeReader())
+    result = service.handle(event)
+    assert result.state == "completed"
+    report = result.results[0]["result"]
+    assert not report["passed"]
+    assert "broken title" in report["commit_errors"][0]
+    assert transport.posted == []
 
 
 def test_ping_and_other_events_are_acknowledged_but_not_queued() -> None:
