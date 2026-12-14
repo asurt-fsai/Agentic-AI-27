@@ -184,6 +184,21 @@ class TestConflictPatchAgent(unittest.TestCase):
         self.assertEqual(manual_draft.status, "needs_manual_resolution")
         self.assertEqual(manual_draft.hunk_resolutions[0].strategy, "model_escalated_manual")
 
+    def test_invalid_ros_configuration_stays_a_manual_resolution(self) -> None:
+        cases = (
+            ("params.yaml", "rate: 10", "rate: 20", "rate: ["),
+            ("package.xml", "<package><name>a</name></package>", "<package/>", "<package>"),
+        )
+        for filename, ours, theirs, invalid in cases:
+            with self.subTest(filename=filename):
+                conflicted = f"<<<<<<< HEAD\n{ours}\n=======\n{theirs}\n>>>>>>> branch\n"
+                draft = MergeConflictPatchAgent(model=_FakeModel(invalid)).propose_resolution(
+                    filename, conflicted
+                )
+                self.assertEqual(draft.status, "needs_manual_resolution")
+                self.assertTrue(draft.verification.syntax_checked)
+                self.assertFalse(draft.verification.syntax_valid)
+
     def test_refuses_excluded_paths_secrets_and_prompt_injection(self) -> None:
         model = _FakeModel("    return 1")
         agent = MergeConflictPatchAgent(model=model)

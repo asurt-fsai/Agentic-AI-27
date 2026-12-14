@@ -140,7 +140,9 @@ class TestPRSummaryAndSwarm(unittest.TestCase):
         self.assertEqual(len(result.conflict_patches), 1)
         self.assertEqual(result.conflict_patches[0].status, "draft_ready")
         self.assertFalse(result.conflict_patches[0].committed)
-        self.assertEqual(len(result.audit_trail), 5)
+        self.assertEqual(len(result.audit_trail), 6)
+        self.assertIn("wire swarm graph", result.changelog.markdown)
+        self.assertIn("git.draft_changelog", [entry.action_name for entry in result.audit_trail])
         payload = result.to_dict()
         self.assertEqual(payload["pr_number"], 77)
 

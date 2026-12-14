@@ -31,6 +31,7 @@ EXCLUDED_PATH_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 SECRET_CONTENT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("google_api_key", re.compile(r"AIza[A-Za-z0-9_-]{35}")),
     ("anthropic_key", re.compile(r"sk-ant-[A-Za-z0-9\-_]{16,}")),
     ("openai_or_openrouter_key", re.compile(r"sk-(?:or-v1-|proj-)?[A-Za-z0-9\-_]{20,}")),
     ("github_pat", re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}")),

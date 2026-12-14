@@ -152,6 +152,7 @@ activemq-data/
 # Environments
 .env
 .envrc
+/deploy/github-assistant/.ngrok.env
 .venv
 env/
 venv/

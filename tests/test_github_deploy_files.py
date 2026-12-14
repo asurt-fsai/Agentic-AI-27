@@ -36,24 +36,27 @@ def test_paths_are_relative_to_the_base_compose_file() -> None:
     assert "context: .." in COMPOSE
     assert "context: ../.." not in COMPOSE
     assert "env_file:\n      - ./.env" in COMPOSE
+    assert "- path: ./github-assistant/.env\n        required: false" in COMPOSE
     assert "deploy.env" not in COMPOSE
     assert (ROOT / "deploy" / ".env.example").exists()
 
 
 def test_the_port_is_only_open_on_this_machine_and_hardening_is_kept() -> None:
-    assert '"127.0.0.1:8080:8080"' in COMPOSE
+    assert '"127.0.0.1:${GITHUB_ASSISTANT_HOST_PORT:-8080}:8080"' in COMPOSE
     assert "read_only: true" in COMPOSE
     assert "no-new-privileges:true" in COMPOSE
     assert "/healthz" in COMPOSE
+    assert "create_host_path: false" in COMPOSE
 
 
-def test_the_assistant_does_not_wait_for_services_it_does_not_use() -> None:
-    assert "depends_on" not in COMPOSE
-    assert "DATABASE_URL" not in COMPOSE
+def test_the_assistant_waits_for_its_checkpoint_database() -> None:
+    assert "DATABASE_URL:" in COMPOSE
+    assert "depends_on:\n      app-postgres:\n        condition: service_healthy" in COMPOSE
+    assert "qdrant:" not in COMPOSE
 
 
-def test_the_manifest_sends_pull_request_events_to_the_webhook() -> None:
-    assert MANIFEST["default_events"] == ["pull_request"]
+def test_the_manifest_sends_pull_request_and_push_events_to_the_webhook() -> None:
+    assert set(MANIFEST["default_events"]) == {"pull_request", "push"}
     assert MANIFEST["hook_attributes"]["url"].endswith("/webhook")
     assert MANIFEST["url"].startswith("https://github.com/")
     validate_app_permissions(MANIFEST["default_permissions"])

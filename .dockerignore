@@ -3,6 +3,8 @@
 .git
 .env
 deploy/.env
+deploy/github-assistant/.env
+deploy/github-assistant/.ngrok.env
 logs
 **/__pycache__
 .pytest_cache

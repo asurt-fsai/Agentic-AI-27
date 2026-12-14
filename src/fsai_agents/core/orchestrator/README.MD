@@ -9,12 +9,18 @@ a context-manager factory yielding a shared `InMemorySaver`.
 | Method | Behavior |
 | --- | --- |
 | `start(run_id=..., agent=..., task=..., requester=..., action=..., trace_id=...)` | Starts a run and rejects a duplicate ID. |
+| `run_workflow(run_id=..., agent=..., task=..., requester=..., prepare=..., trace_id=...)` | Prepares an action and runs it through the same policy graph. Call again with the same ID and preparation callback to resume a redelivered event. |
 | `status(run_id)` | Returns the saved status. Raises `KeyError` for an unknown run and tells the caller to use `resume` for unfinished work after an error. |
 | `approve(run_id, approver=..., approved=True, comment="")` | Resumes a waiting approval. A rejection or missing name blocks the write. Raises `ValueError` when no approval is pending. |
 | `resume(run_id)` | Continues unfinished work from the last saved checkpoint. Returns the saved status for a completed, blocked, or waiting run. |
 
 `RunStatus` contains `run_id`, `state` (`waiting_approval`, `completed`, or
 `blocked`), `pending_action` while waiting, `results`, and `audit`.
+
+Keep preparation read-only. Store the bounded action it returns in the checkpoint and
+keep raw event data out of the graph state. Deliveries that fail during preparation
+need the preparation callback again. Deliveries that reach policy evaluation reuse
+the saved action when retried.
 
 Module graphs can import `RunState`, `make_policy_check`, `approval_gate`,
 `make_executor`, `route_after_check`, `route_after_gate`, and `blocked` from

@@ -7,6 +7,8 @@ from langchain_openrouter import ChatOpenRouter
 from openrouter.utils import BackoffStrategy, RetryConfig
 from pydantic import SecretStr
 
+from fsai_agents.core.llm.gemini import GeminiTextModel
+
 load_dotenv()
 
 API_TIMEOUT = float(os.getenv("MODEL_API_TIMEOUT", "60"))
@@ -16,7 +18,7 @@ API_MODEL = os.getenv("MODEL_OPENROUTER_NAME", "nvidia/nemotron-3.5-lightning:fr
 LOCAL_MODEL = os.getenv("MODEL_LOCAL_NAME", "qwen3.5:0.8b")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 
-ROUTES = ("api", "local", "openrouter")
+ROUTES = ("api", "local", "openrouter", "gemini")
 
 
 class ChatOpenRouterNoRetry(ChatOpenRouter):
@@ -39,7 +41,9 @@ class ChatOpenRouterNoRetry(ChatOpenRouter):
 
 
 def get_model(route: str = "api"):
-    """Return a chat model for the given route: 'api' (main) or 'local' (backup)."""
+    """Return the model client configured for the given route."""
+    if route == "gemini":
+        return GeminiTextModel(api_key=os.environ["GEMINI_API_KEY"].strip())
     if route == "api":
         return ChatOpenRouter(
             model=API_MODEL,

@@ -128,6 +128,7 @@ class GitHubAppTokenManager:
         app_id: str,
         installation_id: str,
         jwt_signer: Callable[[str, datetime], str],
+        repository_id: int | None = None,
         transport: HttpTransport | None = None,
         api_base_url: str = "https://api.github.com",
         clock: Callable[[], datetime] | None = None,
@@ -135,6 +136,7 @@ class GitHubAppTokenManager:
     ) -> None:
         self._app_id = app_id
         self._installation_id = installation_id
+        self._repository_id = repository_id
         self._jwt_signer = jwt_signer
         self._transport = transport or UrllibHttpTransport()
         self._api_base_url = api_base_url.rstrip("/")
@@ -158,14 +160,26 @@ class GitHubAppTokenManager:
             "Content-Type": "application/json",
             "X-GitHub-Api-Version": "2022-11-28",
         }
+        payload: dict[str, Any] = {"permissions": dict(ALLOWED_APP_PERMISSIONS)}
+        if self._repository_id is not None:
+            payload["repository_ids"] = [self._repository_id]
         response = self._transport.request_json(
             "POST",
             url,
             headers=headers,
-            payload={"permissions": dict(ALLOWED_APP_PERMISSIONS)},
+            payload=payload,
         )
         perms = response.get("permissions", {})
         validate_app_permissions(perms)
+        repositories = response.get("repositories")
+        if self._repository_id is not None and repositories is not None:
+            if (
+                not isinstance(repositories, list)
+                or len(repositories) != 1
+                or not isinstance(repositories[0], dict)
+                or repositories[0].get("id") != self._repository_id
+            ):
+                raise PermissionError("GitHub returned a token outside the requested repository.")
 
         token_str = str(response["token"])
         expires_at = _parse_iso_utc(str(response["expires_at"]))
@@ -243,7 +257,7 @@ class GitHubAppCommentClient:
 
 
 class GitHubAppReadClient:
-    """Read-only GitHub client for pull request files and commits (GET requests only)."""
+    """Read-only GitHub client for pull request metadata, files, and commits."""
 
     def __init__(
         self,
@@ -279,6 +293,12 @@ class GitHubAppReadClient:
     def list_pr_files(self, pr_number: int, per_page: int = 100) -> list[dict[str, Any]]:
         """Return the changed files of a pull request (up to 30 pages)."""
         return self._get_pages(f"/pulls/{pr_number}/files", per_page, MAX_FILE_PAGES)
+
+    def get_pull_request(self, pr_number: int) -> dict[str, Any]:
+        token = self._token_manager.get_token()
+        validate_app_permissions(token.permissions)
+        url = f"{self._api_base_url}/repos/{self._owner}/{self._repo}/pulls/{pr_number}"
+        return self._transport.request_json("GET", url, _api_headers(token.token))
 
     def list_pr_commits(self, pr_number: int, per_page: int = 100) -> list[dict[str, Any]]:
         """Return the commits of a pull request (up to 10 pages)."""

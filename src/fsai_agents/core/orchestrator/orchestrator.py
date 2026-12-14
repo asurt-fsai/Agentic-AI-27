@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
@@ -53,13 +53,23 @@ def _lock_run(checkpointer, run_id: str):
         yield
 
 
-def build_graph(policies: Mapping[str, Policy], executors: Executors, checkpointer):
+def build_graph(
+    policies: Mapping[str, Policy],
+    executors: Executors,
+    checkpointer,
+    prepare: Callable[[], Action] | None = None,
+):
     graph = StateGraph(RunState)
     graph.add_node("policy_check", make_policy_check(policies))
     graph.add_node("approval_gate", approval_gate)
     graph.add_node("execute", make_executor(policies, executors))
     graph.add_node("blocked", blocked)
-    graph.add_edge(START, "policy_check")
+    if prepare is None:
+        graph.add_edge(START, "policy_check")
+    else:
+        graph.add_node("prepare", lambda _: {"pending": _json_copy(prepare().to_dict())})
+        graph.add_edge(START, "prepare")
+        graph.add_edge("prepare", "policy_check")
     graph.add_conditional_edges(
         "policy_check", route_after_check, ["execute", "approval_gate", "blocked"]
     )
@@ -111,10 +121,10 @@ class Orchestrator:
         self._checkpointer_factory = checkpointer_factory
 
     @contextmanager
-    def _open_run(self, run_id: str):
+    def _open_run(self, run_id: str, prepare: Callable[[], Action] | None = None):
         config: RunnableConfig = {"configurable": {"thread_id": run_id}}
         with self._checkpointer_factory() as cp, _lock_run(cp, run_id):
-            yield build_graph(self._policies, self._executors, cp), config
+            yield build_graph(self._policies, self._executors, cp, prepare), config
 
     def start(
         self,
@@ -141,6 +151,35 @@ class Orchestrator:
                 raise ValueError(f"run {run_id} already exists")
             graph.invoke(inputs, config, durability="sync")
             return _status(run_id, graph.get_state(config))
+
+    def run_workflow(
+        self,
+        *,
+        run_id: str,
+        agent: str,
+        task: str,
+        requester: str,
+        prepare: Callable[[], Action],
+        trace_id: str = "",
+    ) -> RunStatus:
+        """Prepare a policy-checked action and resume the same run on redelivery.
+
+        Preparation can read external evidence and draft an action. The caller
+        supplies the same preparation on replay if its checkpoint is incomplete.
+        Only the resulting action is persisted, so raw evidence can stay transient.
+        """
+        with self._open_run(run_id, prepare) as (graph, config):
+            snapshot = graph.get_state(config)
+            if snapshot.created_at is None:
+                inputs = RunState(
+                    run_id=run_id, agent=agent, task=task, requester=requester, trace_id=trace_id
+                )
+                graph.invoke(inputs, config, durability="sync")
+                snapshot = graph.get_state(config)
+            elif snapshot.next and not _waiting(snapshot):
+                graph.invoke(None, config, durability="sync")
+                snapshot = graph.get_state(config)
+            return _status(run_id, snapshot)
 
     def status(self, run_id: str) -> RunStatus:
         with self._open_run(run_id) as (graph, config):

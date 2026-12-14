@@ -11,7 +11,11 @@ import ast
 import difflib
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import Any
+from xml.etree import ElementTree
+
+import yaml
 
 from fsai_agents.core.policy.autonomy import (
     Action,
@@ -153,27 +157,30 @@ def _count_remaining_conflict_markers(text: str) -> int:
 def _verify_proposed_content(file_path: str, content: str) -> PatchVerification:
     markers = _count_remaining_conflict_markers(content)
     secrets = tuple(find_sensitive_content(content))
-    if file_path.endswith(".py"):
-        try:
+    suffix = PurePosixPath(file_path).suffix.lower()
+    syntax_error = None
+    try:
+        if suffix == ".py":
             ast.parse(content)
-            return PatchVerification(
-                conflict_markers_remaining=markers,
-                syntax_checked=True,
-                syntax_valid=True,
-                secret_findings=secrets,
-            )
-        except SyntaxError as exc:
-            return PatchVerification(
-                conflict_markers_remaining=markers,
-                syntax_checked=True,
-                syntax_valid=False,
-                syntax_error=f"Line {exc.lineno}: {exc.msg}",
-                secret_findings=secrets,
-            )
+        elif suffix in (".yaml", ".yml"):
+            list(yaml.parse(content, Loader=yaml.SafeLoader))
+        elif suffix == ".xml":
+            if "<!DOCTYPE" in content:
+                syntax_error = "XML document type declarations require manual review."
+            else:
+                ElementTree.fromstring(content)
+    except SyntaxError as exc:
+        syntax_error = f"Line {exc.lineno}: {exc.msg}"
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        syntax_error = f"Invalid YAML on line {mark.line + 1}." if mark else "Invalid YAML."
+    except ElementTree.ParseError as exc:
+        syntax_error = f"Invalid XML on line {exc.position[0]}."
     return PatchVerification(
         conflict_markers_remaining=markers,
-        syntax_checked=False,
-        syntax_valid=True,
+        syntax_checked=suffix in (".py", ".yaml", ".yml", ".xml"),
+        syntax_valid=syntax_error is None,
+        syntax_error=syntax_error,
         secret_findings=secrets,
     )
 
